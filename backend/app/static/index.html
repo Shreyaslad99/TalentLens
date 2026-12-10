@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TalentLens — Privacy-First Resume Screening</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo-dot"></span>
+      <div>
+        <h1>TalentLens</h1>
+        <p class="subtitle">Local-first, privacy-masked resume screening</p>
+      </div>
+    </div>
+    <div id="auth-status" class="auth-bar"></div>
+  </header>
+
+  <main class="container">
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- Unauthenticated Auth Card + Public Jobs Preview -->
+    <section id="auth-section" class="grid-2">
+      <div class="card">
+        <div class="tabs">
+          <button class="tab-btn active" data-auth-tab="login">Sign In</button>
+          <button class="tab-btn" data-auth-tab="register">Candidate Register</button>
+        </div>
+        <form id="login-form" class="stack">
+          <label>Email or Admin Identifier
+            <input type="text" id="login-identifier" required placeholder="cand@example.com or admin123" />
+          </label>
+          <label>Password
+            <input type="password" id="login-password" required placeholder="••••••••" />
+          </label>
+          <button type="submit" class="btn primary">Sign In</button>
+        </form>
+
+        <form id="register-form" class="stack hidden">
+          <label>Email
+            <input type="email" id="reg-email" required placeholder="you@example.com" />
+          </label>
+          <label>Password (min 8 characters)
+            <input type="password" id="reg-password" required minlength="8" placeholder="At least 8 characters" />
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="reg-consent" required />
+            <span>I consent to local processing of my account &amp; resume data under privacy masking.</span>
+          </label>
+          <button type="submit" class="btn primary">Create Candidate Account</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Open Positions</h2>
+        <p class="muted">Public summaries only. Sign in as a candidate to apply or run a private self-check.</p>
+        <div id="public-jobs-preview" class="stack"></div>
+      </div>
+    </section>
+
+    <!-- Candidate Workspace -->
+    <section id="candidate-workspace" class="hidden">
+      <div class="subnav">
+        <button class="nav-pill active" data-cand-view="jobs">Open Jobs</button>
+        <button class="nav-pill" data-cand-view="apps">My Applications</button>
+        <button class="nav-pill" data-cand-view="selfcheck">Resume Self-Check</button>
+        <button id="delete-my-data-btn" class="btn danger small right">Delete My Data</button>
+      </div>
+
+      <div id="cand-view-jobs" class="card">
+        <h2>Open Jobs</h2>
+        <div id="cand-jobs-list" class="grid-2"></div>
+      </div>
+
+      <div id="cand-view-apps" class="card hidden">
+        <h2>My Applications</h2>
+        <p class="muted">Showing current application status only.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>ID</th><th>Job Title</th><th>Status</th><th>Last Updated</th></tr>
+            </thead>
+            <tbody id="cand-apps-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="cand-view-selfcheck" class="card hidden">
+        <h2>Private Resume Self-Check</h2>
+        <p class="muted">Test your resume (upload or paste text) against your own job description. Never stored in company jobs (limit: 10/hour).</p>
+        <form id="selfcheck-form" class="stack">
+          <label>Your Job Description
+            <textarea id="sc-jd" rows="5" required placeholder="Paste the job description you want to check against..."></textarea>
+          </label>
+          <label>Resume File (PDF or DOCX, max 5 MB)
+            <input type="file" id="sc-file" accept=".pdf,.docx" />
+          </label>
+          <label>Or Paste Resume Text
+            <textarea id="sc-resume-text" rows="5" placeholder="Paste plain resume text here if not uploading a file..."></textarea>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="sc-consent" required />
+            <span>I consent to masking &amp; local scoring for this self-check.</span>
+          </label>
+          <button type="submit" class="btn primary">Run Self-Check</button>
+        </form>
+        <div id="selfcheck-result" class="stack mt-16 hidden"></div>
+      </div>
+    </section>
+
+    <!-- Admin Workspace -->
+    <section id="admin-workspace" class="hidden">
+      <div class="card" style="margin-bottom:14px; border-color: var(--primary);">
+        <strong>Human-in-the-Loop Policy:</strong> A human recruiter makes every hiring decision. Automated scores and flags are advisory only, never auto-reject, and cannot verify whether resume claims are true.
+      </div>
+      <div class="subnav">
+        <button class="nav-pill active" data-admin-view="ranked">Ranked Review</button>
+        <button class="nav-pill" data-admin-view="jobs">Manage Jobs</button>
+        <button class="nav-pill" data-admin-view="settings">Settings &amp; Safety</button>
+      </div>
+
+      <!-- Ranked Review View -->
+      <div id="admin-view-ranked" class="card">
+        <div class="row-between">
+          <h2>Ranked Applicants</h2>
+          <div class="row-gap">
+            <button id="btn-analyze-all" class="btn primary small">Analyze All</button>
+            <button id="btn-analyze-selected" class="btn small">Analyze Selected</button>
+            <button id="btn-compare" class="btn small">Compare (2–3)</button>
+            <button id="btn-export-csv" class="btn small">Export CSV</button>
+          </div>
+        </div>
+
+        <div class="filters-bar">
+          <select id="rank-job-select"></select>
+          <input type="text" id="rank-search" placeholder="Search email / file..." />
+          <select id="rank-status">
+            <option value="">All Statuses</option>
+            <option>Received</option><option>Under review</option><option>Shortlisted</option>
+            <option>Not selected</option><option>Interview</option><option>Offered</option>
+            <option>Rejected</option><option>Hired</option>
+          </select>
+          <select id="rank-sort-by">
+            <option value="overall_score">Sort: Overall Score</option>
+            <option value="semantic_score">Sort: Semantic Score</option>
+            <option value="skill_coverage">Sort: Skill Coverage</option>
+            <option value="must_have_coverage">Sort: Must-Have Coverage</option>
+            <option value="created_at">Sort: Applied Date</option>
+            <option value="status">Sort: Status</option>
+          </select>
+          <select id="rank-sort-dir">
+            <option value="desc">Desc</option>
+            <option value="asc">Asc</option>
+          </select>
+          <label class="checkbox-row">
+            <input type="checkbox" id="rank-missing-mh" />
+            <span>Missing must-have only</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="rank-flagged-only" />
+            <span>Flagged only</span>
+          </label>
+          <button id="btn-refresh-ranked" class="btn small">Apply</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th></th><th>Rank</th><th>Candidate</th><th>Status</th><th>State</th>
+                <th>Overall</th><th>Semantic</th><th>Skills</th><th>Must-Have</th><th>Flags</th><th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="ranked-tbody"></tbody>
+          </table>
+        </div>
+        <div id="ranked-pagination" class="row-between mt-12"></div>
+      </div>
+
+      <!-- Manage Jobs View -->
+      <div id="admin-view-jobs" class="grid-2 hidden">
+        <div class="card">
+          <h2>Create Job</h2>
+          <form id="create-job-form" class="stack">
+            <label>Title <input type="text" id="job-title" required /></label>
+            <label>Location <input type="text" id="job-location" required /></label>
+            <label>Public Summary (visible to candidates)
+              <textarea id="job-public" rows="2" required></textarea>
+            </label>
+            <label>Private JD (recruiter-only, never exposed to candidates)
+              <textarea id="job-private" rows="4" required></textarea>
+            </label>
+            <div class="row-between">
+              <span>Skills (JSON or auto-suggest)</span>
+              <button type="button" id="btn-suggest-skills" class="btn small">Suggest Skills from JD</button>
+            </div>
+            <textarea id="job-skills-json" rows="3" placeholder='[{"skill_name":"python","must_have":true}]'>[]</textarea>
+            <label>Initial Status
+              <select id="job-status">
+                <option value="open">open</option>
+                <option value="draft">draft</option>
+              </select>
+            </label>
+            <button type="submit" class="btn primary">Create Job</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>All Company Jobs</h2>
+          <div id="admin-jobs-list" class="stack"></div>
+        </div>
+      </div>
+
+      <!-- Settings & Safety View -->
+      <div id="admin-view-settings" class="grid-2 hidden">
+        <div class="card">
+          <h2>Scoring &amp; Retention Settings</h2>
+          <form id="settings-form" class="stack">
+            <div class="grid-2">
+              <label>Semantic Weight <input type="number" step="0.05" id="set-sem-w" /></label>
+              <label>Skill Weight <input type="number" step="0.05" id="set-sk-w" /></label>
+              <label>Strong Threshold <input type="number" step="0.01" id="set-strong" /></label>
+              <label>Partial Threshold <input type="number" step="0.01" id="set-partial" /></label>
+              <label>Model Tier
+                <select id="set-tier">
+                  <option value="light">light (0.6B)</option>
+                  <option value="balanced">balanced (4B)</option>
+                  <option value="max">max (8B)</option>
+                </select>
+              </label>
+              <label>Retention Days <input type="number" id="set-retention" /></label>
+            </div>
+            <label>Skill Lexicon JSON
+              <textarea id="set-lexicon" rows="6"></textarea>
+            </label>
+            <button type="submit" class="btn primary">Save Settings</button>
+          </form>
+          <hr />
+          <button id="btn-purge-retention" class="btn danger">Run Retention Purge Now</button>
+        </div>
+
+        <div class="card">
+          <div class="row-between">
+            <h2>Recent Audit Logs</h2>
+            <button id="btn-refresh-audit" class="btn small">Refresh</button>
+          </div>
+          <div id="audit-logs-list" class="stack scroll-box"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Detail / Compare / Apply Modal -->
+    <div id="modal" class="modal hidden">
+      <div class="modal-card">
+        <div class="row-between">
+          <h2 id="modal-title">Details</h2>
+          <button id="modal-close" class="btn small">Close</button>
+        </div>
+        <div id="modal-body" class="stack mt-12"></div>
+      </div>
+    </div>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

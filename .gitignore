@@ -1,0 +1,71 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Databases
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+
+# AI models and cache
+hf_cache/
+.cache/
+models/
+*.safetensors
+*.onnx
+*.pt
+*.pth
+*.bin
+
+# Frontend
+node_modules/
+dist/
+.next/
+
+# Private candidate data
+uploads/
+resumes/
+logs/
+
+# Temporary and backup files
+*.zip
+*.stable
+*.bak
+tmp_profile.py
+
+# IDE
+.vscode/
+.idea/
+
+# AI coding agent files
+.agents/
+.agent/
+.kiro/
+.claude/
+.cursor/
+.codex/
+.gemini/
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+
+# Scoring backups
+*.bak
+*.bak2
+*.bak3
+*.stable
+*_backup.py
+
+# Debug files
+*.zip
+tmp_profile.py

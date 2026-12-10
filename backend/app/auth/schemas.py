@@ -1,0 +1,34 @@
+from typing import Optional
+from pydantic import BaseModel, EmailStr, Field, model_validator
+
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8)
+    role: Optional[str] = "candidate"
+    consent: bool
+
+
+class LoginRequest(BaseModel):
+    identifier: Optional[str] = None
+    email: Optional[EmailStr] = None
+    password: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def check_one(cls, values):
+        if isinstance(values, dict) and not values.get("identifier") and not values.get("email"):
+            raise ValueError("Either identifier or email must be provided")
+        return values
+
+
+class AuthUserResponse(BaseModel):
+    id: int
+    email: str
+    role: str
+    message: str = "ok"
+
+
+class AuthSessionResponse(BaseModel):
+    authenticated: bool
+    user: Optional[AuthUserResponse] = None

@@ -1,0 +1,185 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Light mode semantic tokens (Minimalism & Swiss Style — TalentLens) */
+:root {
+  --color-primary: #1E3A5F;
+  --color-on-primary: #FFFFFF;
+  --color-secondary: #2563EB;
+  --color-on-secondary: #FFFFFF;
+  --color-accent: #16A34A;
+  --color-on-accent: #000000;
+
+  --color-background: #F8FAFC;
+  --color-foreground: #0F172A;
+  --color-card: #FFFFFF;
+  --color-card-foreground: #0F172A;
+  --color-muted: #E9EEF5;
+  --color-muted-foreground: #475569;
+  --color-border: #CBD5E1;
+
+  --color-destructive: #DC2626;
+  --color-on-destructive: #FFFFFF;
+  --color-warning: #B45309;
+  --color-on-warning: #FFFFFF;
+  --color-ring: #1E3A5F;
+
+  /* Score gauge band tokens */
+  --color-band-strong: #16A34A;
+  --color-band-partial: #D97706;
+  --color-band-gap: #DC2626;
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 6px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 10px 15px rgba(15, 23, 42, 0.10);
+  --shadow-xl: 0 20px 25px rgba(15, 23, 42, 0.14);
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+}
+
+/* Dark mode semantic tokens (supports both system preference and .dark class) */
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --color-primary: #60A5FA;
+    --color-on-primary: #0B1120;
+    --color-secondary: #3B82F6;
+    --color-on-secondary: #FFFFFF;
+    --color-accent: #22C55E;
+    --color-on-accent: #052E16;
+
+    --color-background: #0B1120;
+    --color-foreground: #F1F5F9;
+    --color-card: #111827;
+    --color-card-foreground: #F1F5F9;
+    --color-muted: #1E293B;
+    --color-muted-foreground: #94A3B8;
+    --color-border: #334155;
+
+    --color-destructive: #EF4444;
+    --color-on-destructive: #FFFFFF;
+    --color-warning: #F59E0B;
+    --color-on-warning: #0B1120;
+    --color-ring: #60A5FA;
+
+    --color-band-strong: #22C55E;
+    --color-band-partial: #F59E0B;
+    --color-band-gap: #EF4444;
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.30);
+    --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.40);
+    --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.45);
+    --shadow-xl: 0 20px 25px rgba(0, 0, 0, 0.55);
+  }
+}
+
+.dark {
+  --color-primary: #60A5FA;
+  --color-on-primary: #0B1120;
+  --color-secondary: #3B82F6;
+  --color-on-secondary: #FFFFFF;
+  --color-accent: #22C55E;
+  --color-on-accent: #052E16;
+
+  --color-background: #0B1120;
+  --color-foreground: #F1F5F9;
+  --color-card: #111827;
+  --color-card-foreground: #F1F5F9;
+  --color-muted: #1E293B;
+  --color-muted-foreground: #94A3B8;
+  --color-border: #334155;
+
+  --color-destructive: #EF4444;
+  --color-on-destructive: #FFFFFF;
+  --color-warning: #F59E0B;
+  --color-on-warning: #0B1120;
+  --color-ring: #60A5FA;
+
+  --color-band-strong: #22C55E;
+  --color-band-partial: #F59E0B;
+  --color-band-gap: #EF4444;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.30);
+  --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.40);
+  --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.45);
+  --shadow-xl: 0 20px 25px rgba(0, 0, 0, 0.55);
+}
+
+/* Tailwind v4 theme layer mapping */
+@theme {
+  --color-primary: var(--color-primary);
+  --color-on-primary: var(--color-on-primary);
+  --color-secondary: var(--color-secondary);
+  --color-on-secondary: var(--color-on-secondary);
+  --color-accent: var(--color-accent);
+  --color-on-accent: var(--color-on-accent);
+
+  --color-background: var(--color-background);
+  --color-foreground: var(--color-foreground);
+  --color-card: var(--color-card);
+  --color-card-foreground: var(--color-card-foreground);
+  --color-muted: var(--color-muted);
+  --color-muted-foreground: var(--color-muted-foreground);
+  --color-border: var(--color-border);
+
+  --color-destructive: var(--color-destructive);
+  --color-on-destructive: var(--color-on-destructive);
+  --color-warning: var(--color-warning);
+  --color-on-warning: var(--color-on-warning);
+  --color-ring: var(--color-ring);
+
+  --color-band-strong: var(--color-band-strong);
+  --color-band-partial: var(--color-band-partial);
+  --color-band-gap: var(--color-band-gap);
+
+  --font-heading: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+  --shadow-xl: var(--shadow-xl);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: var(--color-foreground);
+    background-color: var(--color-background);
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-heading);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  button,
+  [role="button"],
+  a {
+    cursor: pointer;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
