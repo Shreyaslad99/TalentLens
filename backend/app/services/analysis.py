@@ -327,20 +327,32 @@ def reset_stuck_analyses(
 
         previous_state = item.analysis_state
 
-        item.analysis_state = "failed"
-
-        item.error = (
-            f"Reset after exceeding "
-            f"{settings.STUCK_PENDING_MINUTES} "
-            f"minutes in {previous_state} state"
+        updated_count = (
+            db.query(AnalysisResult)
+            .filter(
+                AnalysisResult.id == item.id,
+                AnalysisResult.analysis_state == previous_state,
+                AnalysisResult.queued_at == item.queued_at,
+                AnalysisResult.started_at == item.started_at,
+                AnalysisResult.completed_at == item.completed_at,
+            )
+            .update(
+                {
+                    AnalysisResult.analysis_state: "failed",
+                    AnalysisResult.error: (
+                        f"Reset after exceeding "
+                        f"{settings.STUCK_PENDING_MINUTES} "
+                        f"minutes in {previous_state} state"
+                    ),
+                    AnalysisResult.completed_at: utcnow(),
+                },
+                synchronize_session=False,
+            )
         )
 
-        item.completed_at = utcnow()
-
-        count += 1
+        count += updated_count
 
     if count:
-
         db.commit()
 
     return count
@@ -377,20 +389,33 @@ def queue_application_analysis(
 
             return existing, False
 
-        existing.analysis_state = "pending"
+        updated_count = (
+            db.query(AnalysisResult)
+            .filter(
+                AnalysisResult.id == existing.id,
+                AnalysisResult.analysis_state == existing.analysis_state,
+                AnalysisResult.queued_at == existing.queued_at,
+                AnalysisResult.started_at == existing.started_at,
+                AnalysisResult.completed_at == existing.completed_at,
+            )
+            .update(
+                {
+                    AnalysisResult.analysis_state: "pending",
+                    AnalysisResult.error: None,
+                    AnalysisResult.queued_at: utcnow(),
+                    AnalysisResult.started_at: None,
+                    AnalysisResult.completed_at: None,
+                },
+                synchronize_session=False,
+            )
+        )
 
-        existing.error = None
-
-        existing.queued_at = utcnow()
-
-        existing.started_at = None
-
-        existing.completed_at = None
-
-        db.add(existing)
+        if updated_count != 1:
+            db.rollback()
+            db.refresh(existing)
+            return existing, False
 
         db.commit()
-
         db.refresh(existing)
 
         return existing, True
@@ -401,9 +426,27 @@ def queue_application_analysis(
         queued_at=utcnow(),
     )
 
+    from sqlalchemy.exc import IntegrityError
+
     db.add(record)
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+
+        existing = (
+            db.query(AnalysisResult)
+            .filter(
+                AnalysisResult.application_id == application_id
+            )
+            .first()
+        )
+
+        if existing is None:
+            raise
+
+        return existing, False
 
     db.refresh(record)
 
@@ -730,6 +773,7 @@ def run_application_analysis(
     total_start = time.perf_counter()
 
     timings = {}
+    claim_started_at = None
 
     try:
 
@@ -767,21 +811,55 @@ def run_application_analysis(
                 queued_at=utcnow(),
             )
 
+            from sqlalchemy.exc import IntegrityError
+
             session.add(record)
 
-            session.commit()
+            try:
+                session.commit()
+            except IntegrityError:
+                session.rollback()
+
+                record = (
+                    session.query(AnalysisResult)
+                    .filter(
+                        AnalysisResult.application_id == application_id
+                    )
+                    .first()
+                )
+
+                if record is None:
+                    raise
 
             session.refresh(record)
 
-        record.analysis_state = "running"
+        # Atomically claim the pending analysis.
+        claim_time = utcnow()
 
-        record.started_at = utcnow()
+        claimed = (
+            session.query(AnalysisResult)
+            .filter(
+                AnalysisResult.application_id == application_id,
+                AnalysisResult.analysis_state == "pending",
+            )
+            .update(
+                {
+                    AnalysisResult.analysis_state: "running",
+                    AnalysisResult.started_at: claim_time,
+                    AnalysisResult.completed_at: None,
+                    AnalysisResult.error: None,
+                },
+                synchronize_session=False,
+            )
+        )
 
-        record.completed_at = None
-
-        record.error = None
+        if claimed != 1:
+            session.rollback()
+            return
 
         session.commit()
+        claim_started_at = claim_time
+        session.refresh(record)
 
         # ----------------------------------------------------
         # STEP 2: LOAD JOB AND CANDIDATE
@@ -1242,41 +1320,49 @@ def run_application_analysis(
         # STEP 14: SAVE DATABASE RESULT
         # ----------------------------------------------------
 
-        record.analysis_state = "done"
-
-        record.error = None
-
-        record.overall_score = float(
-            scoring["overall_score"]
+        updated_count = (
+            session.query(AnalysisResult)
+            .filter(
+                AnalysisResult.application_id == application_id,
+                AnalysisResult.analysis_state == "running",
+                AnalysisResult.started_at == claim_started_at,
+            )
+            .update(
+                {
+                    AnalysisResult.analysis_state: "done",
+                    AnalysisResult.error: None,
+                    AnalysisResult.overall_score: float(
+                        scoring["overall_score"]
+                    ),
+                    AnalysisResult.semantic_score: float(
+                        scoring["semantic_score"]
+                    ),
+                    AnalysisResult.skill_coverage: float(
+                        scoring["skill_coverage"]
+                    ),
+                    AnalysisResult.must_have_coverage: float(
+                        scoring["must_have_coverage"]
+                    ),
+                    AnalysisResult.flags: _safe_json_dumps(flags),
+                    AnalysisResult.details: _safe_json_dumps(
+                        details_payload
+                    ),
+                    AnalysisResult.model_names: _safe_json_dumps(
+                        model_names
+                    ),
+                    AnalysisResult.completed_at: utcnow(),
+                },
+                synchronize_session=False,
+            )
         )
 
-        record.semantic_score = float(
-            scoring["semantic_score"]
-        )
-
-        record.skill_coverage = float(
-            scoring["skill_coverage"]
-        )
-
-        record.must_have_coverage = float(
-            scoring["must_have_coverage"]
-        )
-
-        record.flags = _safe_json_dumps(
-            flags
-        )
-
-        record.details = _safe_json_dumps(
-            details_payload
-        )
-
-        record.model_names = _safe_json_dumps(
-            model_names
-        )
-
-        record.completed_at = utcnow()
-
-        session.add(record)
+        if updated_count != 1:
+            session.rollback()
+            logger.warning(
+                "Stale worker result discarded | application_id=%s",
+                application_id,
+            )
+            return
 
         session.commit()
 
@@ -1323,29 +1409,37 @@ def run_application_analysis(
 
         try:
 
-            record = (
+            if claim_started_at is None:
+                return
+
+            updated_count = (
                 session.query(AnalysisResult)
                 .filter(
-                    AnalysisResult.application_id
-                    == application_id
+                    AnalysisResult.application_id == application_id,
+                    AnalysisResult.analysis_state == "running",
+                    AnalysisResult.started_at == claim_started_at,
                 )
-                .first()
+                .update(
+                    {
+                        AnalysisResult.analysis_state: "failed",
+                        AnalysisResult.error: (
+                            f"Analysis failed: {type(exc).__name__}"
+                        ),
+                        AnalysisResult.completed_at: utcnow(),
+                    },
+                    synchronize_session=False,
+                )
             )
 
-            if record:
-
-                record.analysis_state = "failed"
-
-                record.error = (
-                    f"Analysis failed: "
-                    f"{type(exc).__name__}"
+            if updated_count != 1:
+                session.rollback()
+                logger.warning(
+                    "Stale worker failure discarded | application_id=%s",
+                    application_id,
                 )
+                return
 
-                record.completed_at = utcnow()
-
-                session.add(record)
-
-                session.commit()
+            session.commit()
 
         except Exception:
 

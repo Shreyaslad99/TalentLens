@@ -1,4 +1,5 @@
 from typing import List
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,6 +11,8 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    APP_ENV: str = "development"
 
     DATABASE_URL: str = "sqlite:///./test.db"
     SECRET_KEY: str = "change_me_to_a_secret_key"
@@ -52,6 +55,44 @@ class Settings(BaseSettings):
     CSRF_ENABLED: bool = True
     STUCK_PENDING_MINUTES: int = 10
     COOKIE_SECURE: bool = False
+
+    @model_validator(mode="after")
+    def validate_production_security(self):
+        environment = self.APP_ENV.strip().lower()
+
+        if environment not in {"development", "test", "production"}:
+            raise ValueError("Invalid APP_ENV")
+
+        if environment == "production":
+            if (
+                len(self.SECRET_KEY) < 32
+                or self.SECRET_KEY == "change_me_to_a_secret_key"
+            ):
+                raise ValueError(
+                    "Production requires a strong SECRET_KEY"
+                )
+
+            if (
+                len(self.ADMIN_PASSWORD) < 12
+                or self.ADMIN_PASSWORD.lower() in {
+                    "admin123", "password123", "administrator"
+                }
+            ):
+                raise ValueError(
+                    "Production requires a strong ADMIN_PASSWORD"
+                )
+
+            if not self.COOKIE_SECURE:
+                raise ValueError(
+                    "Production requires COOKIE_SECURE=true"
+                )
+
+            if not self.CSRF_ENABLED:
+                raise ValueError(
+                    "Production requires CSRF protection"
+                )
+
+        return self
 
 
 settings = Settings()

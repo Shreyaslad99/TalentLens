@@ -533,8 +533,8 @@ def _get_sbert_models() -> Dict[str, Any]:
         # NOTE: CrossEncoder.predict() in sentence-transformers 2.7.0 applies its
         # default Sigmoid activation automatically, so the returned scores are
         # ALREADY in the 0-1 range. We must not apply another sigmoid on top.
-        bi = SentenceTransformer("BAAI/bge-base-en-v1.5", device="cpu")
-        ce = CrossEncoder("BAAI/bge-reranker-base", max_length=512, device="cpu")
+        bi = SentenceTransformer(settings.SBERT_EMBEDDING_MODEL, device="cpu")
+        ce = CrossEncoder(settings.SBERT_RERANKER_MODEL, max_length=512, device="cpu")
     except Exception as exc:
         raise RuntimeError(f"Failed to load SBERT models: {exc}") from exc
 
@@ -764,36 +764,160 @@ def _requirement_skill_component(
 # Candidate profile + factor computation                              #
 # ------------------------------------------------------------------ #
 
-def _total_experience_years(text: str) -> int:
-    """Years of experience from explicit 'X years' text and dated job spans."""
-    years = max((int(y) for y in YEARS_RE.findall(text)), default=0)
-    spans = re.findall(
-        r"(20\d{2})\s*(?:[-\u2013\u2014]|to)\s*(20\d{2}|present)", text, re.IGNORECASE
+EXPERIENCE_SECTIONS = {
+    "experience",
+    "work experience",
+    "professional experience",
+    "employment",
+    "work history",
+    "internship",
+    "internships",
+    "internship experience",
+}
+
+MONTH_NAMES = {
+    name: i
+    for i, name in enumerate(
+        ["jan", "feb", "mar", "apr", "may", "jun",
+         "jul", "aug", "sep", "oct", "nov", "dec"],
+        start=1
     )
-    now_year = datetime.now().year
-    intervals = sorted((int(start), min(now_year, now_year if end.lower() == "present" else int(end))) for start, end in spans)
-    merged = []
-    for start, end in intervals:
-        if end <= start:
+}
+
+
+def _total_experience_years(text: str) -> float:
+    """Estimate experience duration without double-counting overlaps."""
+
+    text = text or ""
+    now = datetime.now()
+    current_month = now.year * 12 + now.month - 1
+
+    month_pattern = (
+        r"Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|"
+        r"Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|"
+        r"Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|"
+        r"Nov(?:ember)?|Dec(?:ember)?"
+    )
+
+    date_pattern = (
+        rf"(?:(?:{month_pattern})\.?\s+)?(?:19|20)\d{{2}}"
+    )
+
+    range_pattern = re.compile(
+        rf"(?<!\w)({date_pattern})\s*"
+        rf"(?:[-\u2013\u2014]|\bto\b)\s*"
+        rf"({date_pattern}|present|current|now)(?!\w)",
+        re.IGNORECASE,
+    )
+
+    def parse_date(value, is_end=False):
+        value = value.strip().lower()
+
+        if value in {"present", "current", "now"}:
+            return current_month + 1
+
+        year_match = re.search(r"(?:19|20)\d{2}", value)
+
+        if not year_match:
+            return None
+
+        year = int(year_match.group())
+
+        month_match = re.match(
+            rf"({month_pattern})", value, re.IGNORECASE
+        )
+
+        if month_match:
+            month = MONTH_NAMES[month_match.group()[:3].lower()]
+            return year * 12 + month - 1 + int(is_end)
+
+        return year * 12
+
+    intervals = []
+
+    for match in range_pattern.finditer(text):
+        begin = parse_date(match.group(1))
+        finish = parse_date(match.group(2), is_end=True)
+
+        if begin is None or finish is None:
             continue
-        if merged and start <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], end)
+
+        finish = min(finish, current_month + 1)
+
+        if begin >= finish:
+            continue
+
+        intervals.append((begin, finish))
+
+    merged = []
+
+    for begin, finish in sorted(intervals):
+        if merged and begin <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], finish)
         else:
-            merged.append([start, end])
-    span_years = sum(end - start for start, end in merged)
-    return max(years, span_years)
+            merged.append([begin, finish])
+
+    total_months = sum(
+        finish - begin for begin, finish in merged
+    )
+
+    # Explicit duration is a fallback when dates are unavailable.
+    explicit_years = [
+        float(x)
+        for x in re.findall(
+            r"(\d{1,2}(?:\.\d+)?)\s*\+?\s*years?"
+            r"(?:\s+of)?\s+"
+            r"(?:(?:professional|work|relevant|industry)\s+)?"
+            r"experience\b",
+            text,
+            re.IGNORECASE,
+        )
+    ]
+
+    explicit_months = [
+        int(x)
+        for x in re.findall(
+            r"(\d{1,2})\s+months?"
+            r"(?:\s+of)?\s+"
+            r"(?:(?:work|professional|internship)\s+)?"
+            r"experience\b",
+            text,
+            re.IGNORECASE,
+        )
+    ]
+
+    if total_months:
+        return round(total_months / 12.0, 4)
+
+    return round(
+        max(
+            max(explicit_years, default=0.0),
+            max(explicit_months, default=0) / 12.0,
+        ),
+        4,
+    )
 
 
 def detect_candidate_profile(resume_text: str) -> str:
-    """Classify a resume as internship / fresher / experienced (seniority info only)."""
-    years = _total_experience_years(resume_text)
-    entries = len(
-        re.findall(r"(20\d{2})\s*(?:[-\u2013\u2014]|to)\s*(20\d{2}|present)", resume_text, re.IGNORECASE)
-    )
-    if years >= 3 or entries >= 3:
+    """Estimate candidate seniority using employment evidence only."""
+
+    parsed = _parse_resume_lines(resume_text or "")
+
+    experience = [
+        row["text"]
+        for row in parsed
+        if row["section"].lower() in EXPERIENCE_SECTIONS
+    ]
+
+    experience_text = "\n".join(experience)
+    years = _total_experience_years(experience_text)
+
+    if years >= 3:
         return "experienced"
-    if years >= 1 or entries >= 1:
+
+    if years >= 1:
         return "fresher"
+
     return "internship"
 
 
@@ -1054,8 +1178,8 @@ def score_candidate(
         model_info = {
             "backend": "sbert",
             "tier": "cpu",
-            "embedding_model": "BAAI/bge-base-en-v1.5",
-            "reranker_model": "BAAI/bge-reranker-base",
+            "embedding_model": settings.SBERT_EMBEDDING_MODEL,
+            "reranker_model": settings.SBERT_RERANKER_MODEL,
         }
     else:
         bundle = None
@@ -1313,7 +1437,7 @@ def score_candidate(
         "requirement_evidence": requirement_evidence,
         "model_names": model_info,
         "requirement_cache_hit": cache_hit,
-        "candidate_profile": profile,
+        "candidate_profile": detect_candidate_profile(masked_resume),
         "jd_profile": profile,
         "profile_weights": profile_weights,
         "effective_profile_weights": _effective_profile_weights(profile_weights, jd_relevant),

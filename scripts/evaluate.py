@@ -81,6 +81,9 @@ def suggest_thresholds(records: List[Dict]) -> Tuple[float, float]:
 def detect_runnable_tiers() -> List[Tuple[str, str]]:
     """Return list of (backend, tier) pairs runnable on this machine."""
     runnable: List[Tuple[str, str]] = [("fake", "light")]
+    if importlib.util.find_spec("sentence_transformers") is not None:
+        runnable.append(("sbert", "light"))
+
     has_torch = importlib.util.find_spec("torch") is not None
     has_tf = importlib.util.find_spec("transformers") is not None
     if has_torch and has_tf:

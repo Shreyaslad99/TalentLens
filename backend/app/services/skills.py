@@ -73,7 +73,19 @@ ACTION_RE = re.compile(
     r"programmed|debugged|resolved|"
     r"monitored|led|operated|"
     r"reconciled|forecasted|audited|"
-    r"recruited|negotiated|manufactured"
+    r"recruited|negotiated|manufactured|"
+    r"wrote|authored|documented|refactored|"
+    r"containerized|containerised|"
+    r"orchestrated|provisioned|secured|"
+    r"validated|verified|benchmarked|"
+    r"fine-tuned|finetuned|customized|customised|"
+    r"troubleshot|diagnosed|repaired|"
+    r"calculated|visualized|visualised|"
+    r"modelled|modeled|implemented|"
+    r"extracted|transformed|loaded|"
+    r"queried|designed|assembled|"
+    r"installed|upgraded|configured|"
+    r"supervised|coordinated|reviewed"
     r")\b",
     re.IGNORECASE,
 )
@@ -680,6 +692,22 @@ def _valid_term_context(
 # CONTEXT AND NEGATION
 # ============================================================
 
+CLAUSE_BOUNDARY_RE = re.compile(
+    r"[;!?]"
+    r"|\.(?=\s|$)"
+    r"|\b(?:but|however|whereas|although|while)\b"
+    r"|(?:,\s*|\band\s+)(?="
+    r"currently|actively|still learning|"
+    r"basic knowledge|basic understanding|"
+    r"no experience|never used|not familiar|"
+    r"assisted|helped|supported|observed|shadowed|"
+    r"developed|built|implemented|deployed|"
+    r"designed|wrote|created|managed|used\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
 def _local_context(
     line: str,
     start: int,
@@ -687,22 +715,10 @@ def _local_context(
 ) -> str:
 
     left = line[:start]
-
     right = line[end:]
 
-    # Limit context to the current clause.
-
-    left_parts = re.split(
-        r"[.;!?]|\bbut\b|\bhowever\b",
-        left,
-        flags=re.IGNORECASE,
-    )
-
-    right_parts = re.split(
-        r"[.;!?]|\bbut\b|\bhowever\b",
-        right,
-        flags=re.IGNORECASE,
-    )
+    left_parts = CLAUSE_BOUNDARY_RE.split(left)
+    right_parts = CLAUSE_BOUNDARY_RE.split(right)
 
     return (
         left_parts[-1][-120:]
@@ -717,20 +733,16 @@ def _is_negated(
     end: int,
 ) -> bool:
 
-    prefix = line[
-        max(0, start - 120):start
-    ]
-
-    prefix = re.split(
-        r"[.;!?]|\bbut\b|\bhowever\b",
-        prefix,
-        flags=re.IGNORECASE,
-    )[-1]
+    prefix = CLAUSE_BOUNDARY_RE.split(
+        line[:start]
+    )[-1][-120:]
 
     if NEGATION_RE.search(prefix):
         return True
 
-    suffix = line[end:end + 50]
+    suffix = CLAUSE_BOUNDARY_RE.split(
+        line[end:]
+    )[0][:50]
 
     if re.match(
         r"\s*[:\-]?\s*"
@@ -742,6 +754,19 @@ def _is_negated(
         return True
 
     return False
+
+
+ASSISTED_WORK_RE = re.compile(
+    r"\b(assisted|helped|supported|participated in|"
+    r"contributed to|worked under supervision)\b",
+    re.IGNORECASE,
+)
+
+OBSERVATION_RE = re.compile(
+    r"\b(observed|shadowed|watched demonstrations of|"
+    r"observed demonstrations of)\b",
+    re.IGNORECASE,
+)
 
 
 def _context_score(
@@ -784,6 +809,12 @@ def _context_score(
             SKILLS_LIST_SCORE,
             "skills_list",
         )
+
+    if OBSERVATION_RE.search(context):
+        return 0.40, "observed_work"
+
+    if ASSISTED_WORK_RE.search(context):
+        return 0.80, "experience_or_project"
 
     if ACTION_RE.search(context):
 
