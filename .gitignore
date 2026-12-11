@@ -20,7 +20,7 @@ venv/
 # AI models and cache
 hf_cache/
 .cache/
-models/
+/models/
 *.safetensors
 *.onnx
 *.pt
