@@ -1,3 +1,4 @@
+from collections import Counter
 import hashlib
 import json
 import math
@@ -12,9 +13,14 @@ from backend.app.core.config import settings
 from backend.app.models import JobRequirementCache, utcnow
 from backend.app.services.skills import (
     _build_term_regex,
+    _parse_resume_lines,
     canonicalize_skill,
     evaluate_skill_match,
+    evaluate_skill_evidence,
+    extract_skills_from_text,
     load_base_lexicon,
+    load_skill_relationships,
+    get_active_lexicon,
 )
 
 SECTION_HEADERS = {
@@ -69,20 +75,31 @@ DEFAULT_REQUIREMENT_WEIGHTS: Dict[str, float] = {
 # The profile is selected from the JD wording, never the candidate.   #
 # ------------------------------------------------------------------ #
 DEFAULT_PROFILE_WEIGHTS: Dict[str, Dict[str, float]] = {
-    # Technical / experienced JDs (default when no seniority marker)
     "experienced": {
-        "technical_skills": 40, "semantic_relevance": 25, "practical_experience": 20,
-        "projects": 10, "education": 3, "certifications": 2,
+        "practical_experience": 40,
+        "technical_skills": 30,
+        "semantic_relevance": 15,
+        "projects": 10,
+        "education": 3,
+        "certifications": 2,
     },
-    # Junior / entry-level JDs: projects matter more, tenure less
+
     "fresher": {
-        "technical_skills": 30, "semantic_relevance": 25, "practical_experience": 10,
-        "projects": 25, "education": 5, "certifications": 5,
+        "practical_experience": 20,
+        "technical_skills": 30,
+        "semantic_relevance": 15,
+        "projects": 25,
+        "education": 5,
+        "certifications": 5,
     },
-    # Internship JDs: coursework/projects dominate
+
     "internship": {
-        "technical_skills": 25, "semantic_relevance": 25, "practical_experience": 5,
-        "projects": 35, "education": 5, "certifications": 5,
+        "practical_experience": 10,
+        "technical_skills": 30,
+        "semantic_relevance": 15,
+        "projects": 35,
+        "education": 5,
+        "certifications": 5,
     },
 }
 
@@ -185,6 +202,62 @@ def split_resume_section_lines(masked_resume: str) -> List[Dict[str, str]]:
 def _tokenize(text: str) -> List[str]:
     tokens = [t.lower().strip(".,;:()") for t in TOKEN_RE.findall(text or "")]
     return [t for t in tokens if len(t) > 1 and t not in STOPWORDS]
+
+
+def _balanced_and(values):
+    return 0.7 * sum(values) / len(values) + 0.3 * min(values) if values else 0.0
+
+
+def _bm25_index(docs):
+    counts = [Counter(_tokenize(d)) for d in docs]
+    df = Counter(t for c in counts for t in c)
+    lengths = [sum(c.values()) for c in counts]
+    return counts, df, lengths, max(1.0, sum(lengths) / max(1, len(docs)))
+
+
+def _hybrid_rank(query, dense, index, top_k):
+    counts, df, lengths, avg = index
+    n = len(counts)
+    lexical = np.zeros(n)
+    for i, c in enumerate(counts):
+        for t in set(_tokenize(query)):
+            f = c.get(t, 0)
+            if f:
+                idf = math.log(1 + (n - df[t] + .5) / (df[t] + .5))
+                lexical[i] += idf * f * 2.5 / (f + 1.5 * (.25 + .75 * lengths[i] / avg))
+    fused = np.zeros(n)
+    for rank, i in enumerate(np.argsort(-np.asarray(dense), kind="stable")):
+        fused[i] += 1 / (60 + rank + 1)
+    for rank, i in enumerate(np.argsort(-lexical, kind="stable")):
+        if lexical[i] > 0:
+            fused[i] += 1 / (60 + rank + 1)
+    return np.argsort(-fused, kind="stable")[:top_k].astype(int).tolist()
+
+
+def _augment_job_skills(job_skills, requirements, lexicon):
+    # Explicit administrator choices take precedence. Inferred skills are
+    # optional unless the administrator explicitly marks them mandatory.
+    result = [dict(x) for x in (job_skills or [])]
+    seen = set()
+    for x in result:
+        for part in re.split(r"\s+or\s+|\s+/\s+", str(x.get("skill_name", "")), flags=re.I):
+            seen.add(canonicalize_skill(part, lexicon))
+    for req in requirements:
+        groups = re.split(r"\s+or\s+|\s+/\s+", req, flags=re.I)
+        extracted = [list(dict.fromkeys(canonicalize_skill(k, lexicon) for k in extract_skills_from_text(g, lexicon=lexicon))) for g in groups]
+        # Do not flatten alternatives into independent mandatory skills.
+        if len(groups) > 1:
+            if all(len(g) == 1 for g in extracted):
+                names = [g[0] for g in extracted]
+                if not any(k in seen for k in names):
+                    result.append({"skill_name": " or ".join(names), "must_have": False})
+                    seen.update(names)
+            continue
+        for k in extracted[0]:
+            if k and k not in seen:
+                result.append({"skill_name": k, "must_have": False})
+                seen.add(k)
+    return result
 
 
 def _fake_embed_similarity(q_tokens: set[str], doc: str) -> float:
@@ -600,33 +673,92 @@ def _term_found_in_text(term: str, text: str, lexicon: Dict[str, List[str]]) -> 
 
 
 def _requirement_skill_component(
-    requirement: str, resume_text: str, lexicon: Dict[str, List[str]]
-) -> float:
-    """Requirement-specific skill matching with OR-alternatives and partial credit.
+    requirement: str,
+    resume_text: str,
+    lexicon: Dict[str, List[str]],
+    resume_lines=None,
+    relationships=None,
+    evidence_cache=None,
+) -> Optional[float]:
 
-    Splits the requirement on 'or' into alternatives; each alternative's skill
-    terms (lexicon + practical aliases) are checked against the resume. The
-    best alternative's matched fraction is returned (0-1), giving partial
-    credit when only some of the alternative's skills are evidenced.
-    """
-    from backend.app.services.skills import extract_skills_from_text
+    if not requirement.strip():
+        return None
 
-    alternatives = re.split(r"\bor\b", requirement, flags=re.IGNORECASE)
-    best = 0.0
-    for alt in alternatives:
-        # Detect skill terms mentioned inside this alternative, including
-        # multi-word practical terms not in the base lexicon.
-        terms = set(extract_skills_from_text(alt, lexicon=lexicon))
-        for alias_canonical, aliases in PRACTICAL_ALIASES.items():
-            for a in [alias_canonical] + aliases:
-                if _term_regex_cached(a).search(alt):
-                    terms.add(canonicalize_skill(alias_canonical, lexicon))
-        if not terms:
+    if resume_lines is None:
+        resume_lines = _parse_resume_lines(
+            resume_text
+        )
+
+    if relationships is None:
+        relationships = load_skill_relationships()
+
+    if evidence_cache is None:
+        evidence_cache = {}
+
+    alternatives = re.split(
+        r"\s+\bor\b\s+|\s+/\s+",
+        requirement,
+        flags=re.IGNORECASE,
+    )
+
+    alternative_scores = []
+
+    for alternative in alternatives:
+
+        detected_skills = extract_skills_from_text(
+            alternative,
+            lexicon=lexicon,
+        )
+
+        if not detected_skills:
             continue
-        matched = sum(1 for t in terms if _term_found_in_text(t, resume_text, lexicon))
-        best = max(best, matched / len(terms))
-    return round(best, 4)
 
+        canonical_skills = list(
+            dict.fromkeys(
+                canonicalize_skill(skill, lexicon)
+                for skill in detected_skills
+            )
+        )
+
+        skill_scores = []
+
+        for skill in canonical_skills:
+
+            evidence = evaluate_skill_evidence(
+                skill=skill,
+                resume_text=resume_text,
+                lexicon=lexicon,
+                resume_lines=resume_lines,
+                relationships=relationships,
+                evidence_cache=evidence_cache,
+            )
+
+            score = float(
+                evidence.get("score", 0.0)
+            )
+
+            score = max(
+                0.0,
+                min(1.0, score),
+            )
+
+            skill_scores.append(score)
+
+        if skill_scores:
+
+            alternative_score = _balanced_and(skill_scores)
+
+            alternative_scores.append(
+                alternative_score
+            )
+
+    if not alternative_scores:
+        return None
+
+    return round(
+        max(alternative_scores),
+        4,
+    )
 
 # ------------------------------------------------------------------ #
 # Candidate profile + factor computation                              #
@@ -636,13 +768,19 @@ def _total_experience_years(text: str) -> int:
     """Years of experience from explicit 'X years' text and dated job spans."""
     years = max((int(y) for y in YEARS_RE.findall(text)), default=0)
     spans = re.findall(
-        r"(20\d{2})\s*[-\u2013to]{1,4}\s*(20\d{2}|present)", text, re.IGNORECASE
+        r"(20\d{2})\s*(?:[-\u2013\u2014]|to)\s*(20\d{2}|present)", text, re.IGNORECASE
     )
     now_year = datetime.now().year
-    span_years = sum(
-        max(0, (now_year if end.lower() == "present" else int(end)) - int(start))
-        for start, end in spans
-    )
+    intervals = sorted((int(start), min(now_year, now_year if end.lower() == "present" else int(end))) for start, end in spans)
+    merged = []
+    for start, end in intervals:
+        if end <= start:
+            continue
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    span_years = sum(end - start for start, end in merged)
     return max(years, span_years)
 
 
@@ -650,7 +788,7 @@ def detect_candidate_profile(resume_text: str) -> str:
     """Classify a resume as internship / fresher / experienced (seniority info only)."""
     years = _total_experience_years(resume_text)
     entries = len(
-        re.findall(r"(20\d{2})\s*[-\u2013to]{1,4}\s*(20\d{2}|present)", resume_text, re.IGNORECASE)
+        re.findall(r"(20\d{2})\s*(?:[-\u2013\u2014]|to)\s*(20\d{2}|present)", resume_text, re.IGNORECASE)
     )
     if years >= 3 or entries >= 3:
         return "experienced"
@@ -713,83 +851,97 @@ def _compute_factors(
     semantic_relevance: float,
     skill_cov: float,
     lexicon: Dict[str, List[str]],
+    jd_text: str = "",
+    job_skills: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, float]:
-    """Score the six profile factors (each 0-100) from non-overlapping evidence.
-
-    semantic_relevance comes from the requirement-level blend; technical_skills
-    from JD skill coverage; the remaining factors come from distinct resume
-    sections so the same line is never counted twice.
-    """
+    """Evaluate job-relevant evidence in experience and project sections."""
     text = masked_resume or ""
+    requirements = split_jd_requirements(jd_text)
+    requirements = [r for r in requirements if extract_skills_from_text(r, lexicon=lexicon)]
+    if not requirements:
+        requirements = [str(x.get("skill_name", "")) for x in (job_skills or []) if x.get("skill_name")]
+    parsed = _parse_resume_lines(text)
+    relationships = load_skill_relationships()
+    experience_sections = {"experience", "work experience", "professional experience", "employment", "work history", "internship", "internships", "internship experience"}
+    project_sections = {"projects", "personal projects", "academic projects", "technical projects", "professional projects", "research projects"}
+    experience = [x for x in parsed if x["section"].lower() in experience_sections]
+    projects = [x for x in parsed if x["section"].lower() in project_sections]
 
-    # Practical experience: any resume line pairing an action verb with a
-    # concrete technology (all sections, not just Experience), blended with
-    # stated/dated years (capped). Denominator 6 — a genuinely hands-on
-    # engineer produces that many evidenced lines easily.
-    all_lines = [ln["text"] for ln in resume_lines]
-    practical = [
-        ln for ln in all_lines
-        if ACTION_VERB_RE.search(ln) and PRACTICAL_TOOL_RE.search(ln)
-    ]
-    years = _total_experience_years(text)
-    # Years only count towards practical (technical) experience when the
-    # resume shows hands-on technical tooling — 5 years of unrelated
-    # administrative work must not earn engineering-experience credit.
-    has_technical_context = PRACTICAL_TOOL_RE.search(text) is not None
-    years_component = (min(years / 8.0, 1.0) * 0.3) if has_technical_context else 0.0
-    practical_component = min(len(practical) / 7.0, 1.0) * 0.7 + years_component
+    def section_score(lines, target):
+        if not lines or not requirements:
+            return 0.0, 0.0
+        section_text = "\n".join(x["text"] for x in lines)
+        cache = {}
+        scores = []
+        evidence = set()
+        for requirement in requirements:
+            # Preserve OR alternatives rather than treating every tool as mandatory.
+            alternatives = re.split(r"\s+or\s+|\s+/\s+", requirement, flags=re.I)
+            options = []
+            for alternative in alternatives:
+                skills = extract_skills_from_text(alternative, lexicon=lexicon)
+                values = []
+                supporting = set()
+                for skill in skills:
+                    item = evaluate_skill_evidence(skill=skill, resume_text=section_text, lexicon=lexicon, resume_lines=lines, relationships=relationships, evidence_cache=cache)
+                    value = float(item.get("score", 0.0)) if item.get("context_type") in {"practical_evidence", "experience_or_project"} else 0.0
+                    values.append(max(0.0, min(1.0, value)))
+                    if value >= 0.65 and item.get("evidence"):
+                        supporting.add(item["evidence"].strip().lower())
+                if values:
+                    options.append((_balanced_and(values), supporting))
+            if options:
+                best, supporting = max(options, key=lambda x: x[0])
+                scores.append(best)
+                if best > 0:
+                    evidence.update(supporting)
+        return (sum(scores) / len(scores) if scores else 0.0), min(len(evidence) / target, 1.0)
 
-    # Projects: lines under a Projects section (dedup — excludes skills lines).
-    in_projects = False
-    project_lines = 0
-    for raw in text.splitlines():
-        line = raw.strip()
-        if PROJECTS_HEADER_RE.match(line):
-            in_projects = True
-            continue
-        if line and in_projects and not PROJECTS_HEADER_RE.match(line):
-            if any(h in line.lower() for h in ("skills", "education", "experience")):
-                in_projects = False
-            elif len(line) > 8:
-                project_lines += 1
-    projects_component = min(project_lines / 4.0, 1.0)
-
-    # Education: degree presence only — never institution prestige or grades.
-    education_component = 1.0 if DEGREE_RE.search(text) else 0.0
-
-    # Certifications: count of distinct certification mentions (capped at 2).
+    exp_cov, exp_strength = section_score(experience, 5.0)
+    proj_cov, proj_strength = section_score(projects, 3.0)
+    required_years = max((int(y) for y in YEARS_RE.findall(jd_text or "")), default=0)
+    years = _total_experience_years("\n".join(x["text"] for x in experience))
+    if required_years:
+        practical = 0.65 * exp_cov + 0.20 * exp_strength + 0.15 * min(years / required_years, 1.0) * exp_cov
+    else:
+        practical = 0.80 * exp_cov + 0.20 * exp_strength
+    project_score = 0.80 * proj_cov + 0.20 * proj_strength
     certs = len(set(m.group(0).lower() for m in CERT_RE.finditer(text)))
-    certs_component = min(certs / 2.0, 1.0)
-
     return {
-        "technical_skills": skill_cov,
-        "semantic_relevance": semantic_relevance,
-        "practical_experience": round(practical_component * 100.0, 2),
-        "projects": round(projects_component * 100.0, 2),
-        "education": round(education_component * 100.0, 2),
-        "certifications": round(certs_component * 100.0, 2),
+        "technical_skills": float(skill_cov),
+        "semantic_relevance": float(semantic_relevance),
+        "practical_experience": round(practical * 100, 2),
+        "projects": round(project_score * 100, 2),
+        "education": 100.0 if DEGREE_RE.search(text) else 0.0,
+        "certifications": min(certs / 2.0, 1.0) * 100,
     }
 
 
-JD_DEGREE_RE = re.compile(r"\b(degree|b\.?tech|bachelor|master|education|graduate|diploma)\b", re.IGNORECASE)
-JD_CERT_RE = re.compile(r"\b(certif|certified|certification)\b", re.IGNORECASE)
+JD_DEGREE_RE = re.compile(r"\b(degree|b\.?tech|bachelor|master|education|graduate|diploma|m\.?tech|ph\.?d)\b", re.I)
+JD_CERT_RE = re.compile(r"\b(certificates?|certified|certifications?)\b", re.I)
+JD_PROJECT_RE = re.compile(r"\b((?:personal|academic|technical|hands-on|capstone|demonstrated) projects?|portfolio|project experience|project work|open.source contributions?)\b", re.I)
+JD_EXPERIENCE_RE = re.compile(r"\b(experience|experienced|hands.on|previous employment|proven track record)\b", re.I)
 
 
-def _jd_relevant_factors(jd_text: str) -> set:
-    """Factors this JD actually evaluates.
-
-    Skills, semantic relevance, practical experience and projects are always
-    relevant for technical roles. Education and certifications are relevant
-    only when the JD mentions them — otherwise their weight is redistributed
-    across the remaining factors.
-    """
+def _jd_relevant_factors(jd_text: str, profile: Optional[str] = None) -> set:
     text = jd_text or ""
-    relevant = {"technical_skills", "semantic_relevance", "practical_experience", "projects"}
+    profile = profile or detect_jd_profile(text)
+    relevant = {"technical_skills", "semantic_relevance"}
+    if profile == "experienced" or JD_EXPERIENCE_RE.search(text) or YEARS_RE.search(text):
+        relevant.add("practical_experience")
+    if profile in {"internship", "fresher"} or JD_PROJECT_RE.search(text):
+        relevant.add("projects")
     if JD_DEGREE_RE.search(text):
         relevant.add("education")
     if JD_CERT_RE.search(text):
         relevant.add("certifications")
     return relevant
+
+
+def _effective_profile_weights(weights: Dict[str, float], relevant: set) -> Dict[str, float]:
+    active = {k: max(0.0, float(v)) if k in relevant else 0.0 for k, v in weights.items()}
+    total = sum(active.values())
+    return {k: round(v / total * 100, 2) if total else 0.0 for k, v in active.items()}
 
 
 def _blend_overall(
@@ -813,6 +965,45 @@ def _blend_overall(
     return round(sum(weights[k] * factors[k] for k in active) / total_w, 2)
 
 
+def _filter_requirement_evidence(requirement, paired, backend, lexicon, relationships):
+    """Keep line-specific skill evidence or sufficiently strong semantic evidence.
+
+    Thresholds are provisional display heuristics, not calibrated probabilities.
+    The fake backend uses lexical overlap and must not reward generic words alone.
+    """
+    required = extract_skills_from_text(requirement, lexicon=lexicon)
+    generic = {"using", "use", "develop", "developed", "build", "built",
+               "manage", "managed", "work", "working", "strong", "good",
+               "knowledge", "understanding", "skills", "ability", "including",
+               "support", "services", "applications", "systems"}
+    query_terms = set(_tokenize(requirement)) - generic
+    kept = []
+    for item in paired:
+        text = item["text"]
+        line = {"section": item["section"].lower(), "text": text}
+        local_skill = _requirement_skill_component(
+            requirement, text, lexicon, resume_lines=[line],
+            relationships=relationships, evidence_cache={},
+        ) if required else None
+        # Preserve aliases and related practical evidence even when the
+        # neural reranker assigns a low score (e.g. EKS for AWS).
+        if local_skill is not None and local_skill >= 0.25:
+            kept.append(item)
+            continue
+        rerank = float(item["rerank_probability"])
+        similarity = float(item["embedding_similarity"])
+        overlap = query_terms & (set(_tokenize(text)) - generic)
+        if backend == "fake":
+            # For recognized skills, lexical similarity alone is insufficient.
+            accept = not required and bool(overlap) and rerank >= 0.35 and similarity >= 0.15
+        else:
+            # Strong semantic evidence can cover requirements outside the lexicon.
+            accept = rerank >= (0.85 if required else 0.60) and _calibrate_embedding_sim(similarity) >= 0.40
+        if accept:
+            kept.append(item)
+    return kept
+
+
 def score_candidate(
     masked_resume: str,
     jd_text: str,
@@ -824,6 +1015,8 @@ def score_candidate(
     """Run two-stage (embed top-5 -> rerank) semantic + weighted skill scoring on masked text."""
     cfg = runtime_cfg or {}
     backend = str(cfg.get("scorer_backend", settings.SCORER_BACKEND)).lower()
+    if backend not in {"sbert", "qwen", "fake"}:
+        raise ValueError(f"Unsupported scorer backend: {backend}")
     tier = str(cfg.get("model_tier", settings.MODEL_TIER)).lower()
     sem_weight = float(cfg.get("semantic_weight", settings.SEMANTIC_WEIGHT))
     sk_weight = float(cfg.get("skill_weight", settings.SKILL_WEIGHT))
@@ -831,11 +1024,15 @@ def score_candidate(
     partial_th = float(cfg.get("partial_threshold", settings.PARTIAL_THRESHOLD))
     mh_weight = float(cfg.get("must_have_weight", settings.MUST_HAVE_WEIGHT))
     nh_weight = float(cfg.get("nice_to_have_weight", settings.NICE_TO_HAVE_WEIGHT))
-    lexicon = cfg.get("skill_lexicon") or load_base_lexicon()
+    lexicon = (
+        cfg.get("skill_lexicon")
+        or get_active_lexicon(db)
+    )
 
     requirements = split_jd_requirements(jd_text)
     resume_lines = split_resume_section_lines(masked_resume)
 
+    job_skills = _augment_job_skills(job_skills, requirements, lexicon) if cfg.get("augment_jd_skills", True) else (job_skills or [])
     skill_result = evaluate_skill_match(
         masked_resume,
         job_skills,
@@ -886,16 +1083,13 @@ def score_candidate(
 
     if backend == "qwen" and bundle is not None and doc_texts and requirements:
         # Cache doc embeddings by resume hash — same CV won't be re-encoded
-        doc_cache_key = hashlib.sha256(masked_resume.encode("utf-8")).hexdigest() + "_qwen"
+        doc_cache_key = hashlib.sha256(masked_resume.encode("utf-8")).hexdigest() + "_" + model_info["embedding_model"] + "_docs_v3"
         if doc_cache_key in _doc_emb_cache:
             doc_embs = _doc_emb_cache[doc_cache_key]
         else:
             # Encode requirements + resume lines in ONE batched call to halve
             # tokeniser + attention overhead vs two separate encode calls.
-            req_texts = [f"Instruct: {EMBED_INSTRUCT}\nQuery:{r}" for r in requirements]
-            all_texts = req_texts + doc_texts
-            all_embs  = _qwen_encode_texts(all_texts, bundle)        # ndarray (R+D, dim)
-            doc_embs  = all_embs[len(req_texts):]                    # (D, dim)
+            doc_embs = _qwen_encode_texts(doc_texts, bundle)
             _doc_emb_cache[doc_cache_key] = doc_embs
             # Evict oldest entries if cache grows too large (> 50 resumes)
             if len(_doc_emb_cache) > 50:
@@ -904,7 +1098,7 @@ def score_candidate(
     elif backend == "sbert" and bundle is not None and doc_texts and requirements:
         # Doc-embedding cache (same pattern as the qwen path): re-scoring the
         # same resume (batch re-analysis, re-application) skips re-encoding.
-        doc_cache_key = hashlib.sha256(masked_resume.encode("utf-8")).hexdigest() + "_bge"
+        doc_cache_key = hashlib.sha256(masked_resume.encode("utf-8")).hexdigest() + "_" + model_info["embedding_model"] + "_docs_v3"
         if doc_cache_key in _doc_emb_cache:
             doc_embs = _doc_emb_cache[doc_cache_key]
         else:
@@ -929,6 +1123,7 @@ def score_candidate(
     # GPU or sbert/fake: keep top-5 for richer evidence display.          #
     # ------------------------------------------------------------------ #
     top_k = 1 if (backend == "qwen" and bundle is not None and bundle["device"] == "cpu") else 5
+    bm25_index = _bm25_index(doc_texts)
     top_indices_per_req: List[List[int]] = []
     top_docs_per_req: List[List[str]] = []
 
@@ -950,6 +1145,7 @@ def score_candidate(
                 np.argsort(emb_sims_arr)[::-1][:top_k].astype(int)
             )
 
+        ranked_indices = _hybrid_rank(req, emb_sims_arr, bm25_index, top_k)
         top_indices_per_req.append(ranked_indices)
         top_docs_per_req.append([doc_texts[i] for i in ranked_indices])
 
@@ -983,9 +1179,11 @@ def score_candidate(
             for req, docs in zip(requirements, top_docs_per_req)
         ]
 
-    # Evidence-only text for skill matching: the keyword-list Skills section
-    # is stripped so a skill named only there earns no requirement credit.
-    evidence_text = _strip_skills_section(masked_resume)
+    # Prepare contextual evidence once per candidate.
+    evidence_text = masked_resume
+    contextual_resume_lines = _parse_resume_lines(evidence_text)
+    skill_relationships = load_skill_relationships()
+    contextual_evidence_cache = {}
 
     # ------------------------------------------------------------------ #
     # Build evidence list with blended per-requirement scores:            #
@@ -1035,21 +1233,41 @@ def score_candidate(
         # Component 1: reranker (sigmoid already applied exactly once)
         rerank_component = max((p["rerank_probability"] for p in paired), default=0.0)
         # Component 2: calibrated best embedding similarity
-        emb_component = _calibrate_embedding_sim(
-            max((float(emb_sims_row[i]) for i in ranked_indices), default=0.0)
+        best_sim = max((float(emb_sims_row[i]) for i in ranked_indices), default=0.0)
+        emb_component = best_sim if backend == "fake" else _calibrate_embedding_sim(best_sim)
+        # Component 3: contextual skill evidence.
+        skill_component = _requirement_skill_component(
+            requirement=req,
+            resume_text=evidence_text,
+            lexicon=lexicon,
+            resume_lines=contextual_resume_lines,
+            relationships=skill_relationships,
+            evidence_cache=contextual_evidence_cache,
         )
-        # Component 3: requirement-specific skill match (aliases, OR, partial)
-        # Runs against evidence text (Skills keyword list stripped) so a term
-        # named only in the skills list earns no credit.
-        skill_component = _requirement_skill_component(req, evidence_text, lexicon)
+        active_weights = {k: max(0.0, v) for k, v in req_weights.items()}
+        if skill_component is None:
+            active_weights["skills"] = 0.0
+            skill_component = 0.0
+        active_total = sum(active_weights.values())
+        if active_total <= 0:
+            active_weights = {"reranker": 0.5, "embedding": 0.5, "skills": 0.0}
+            active_total = 1.0
+        blended = float(np.clip((
+            active_weights["reranker"] * rerank_component
+            + active_weights["embedding"] * emb_component
+            + active_weights["skills"] * skill_component
+        ) / active_total, 0.0, 1.0))
 
-        blended = (
-            (req_weights["reranker"] * rerank_component)
-            + (req_weights["embedding"] * emb_component)
-            + (req_weights["skills"] * skill_component)
-        ) / _rw_total
-
+        # Partial AND coverage cannot be presented as a fully met requirement.
         label = classify_requirement_label(blended, strong_th, partial_th)
+        if label == "strong" and active_weights["skills"] > 0 and skill_component < 0.65:
+            label = "partial"
+        # Filter displayed evidence independently of the aggregate score.
+        # Evaluate each line separately: a skill elsewhere in the resume
+        # must not make an unrelated retrieved line appear relevant.
+        paired = _filter_requirement_evidence(
+            req, paired, backend, lexicon, skill_relationships,
+        )
         req_scores.append(round(blended, 4))
         requirement_evidence.append(
             {
@@ -1067,6 +1285,8 @@ def score_candidate(
 
     semantic_score = round((sum(req_scores) / len(req_scores)) * 100.0, 2) if req_scores else 0.0
     skill_cov = float(skill_result["skill_coverage"])
+    if not skill_result.get("total_required_skills", len(job_skills or [])):
+        skill_cov = semantic_score
 
     # ------------------------------------------------------------------ #
     # JD-selected profile scoring (internship / fresher / technical)      #
@@ -1076,11 +1296,14 @@ def score_candidate(
     profile_weights = dict(DEFAULT_PROFILE_WEIGHTS.get(profile, DEFAULT_PROFILE_WEIGHTS["experienced"]))
     profile_weights.update({k: float(v) for k, v in _pw_cfg.items() if k in profile_weights})
 
-    factors = _compute_factors(masked_resume, resume_lines, semantic_score, skill_cov, lexicon)
-    jd_relevant = _jd_relevant_factors(jd_text)
+    factors = _compute_factors(masked_resume, resume_lines, semantic_score, skill_cov, lexicon, jd_text=jd_text, job_skills=job_skills)
+    jd_relevant = _jd_relevant_factors(jd_text, profile)
     overall_score = _blend_overall(factors, profile_weights, jd_relevant)
+    if not masked_resume.strip() or not jd_text.strip():
+        overall_score = 0.0
 
     return {
+        "scoring_version": "4.1-evidence",
         "overall_score": overall_score,
         "semantic_score": semantic_score,
         "skill_coverage": skill_cov,
@@ -1091,6 +1314,11 @@ def score_candidate(
         "model_names": model_info,
         "requirement_cache_hit": cache_hit,
         "candidate_profile": profile,
+        "jd_profile": profile,
         "profile_weights": profile_weights,
+        "effective_profile_weights": _effective_profile_weights(profile_weights, jd_relevant),
+        "jd_relevant_factors": sorted(jd_relevant),
+        "excluded_factors": sorted(set(profile_weights) - jd_relevant),
+        "weighted_must_have_coverage": float(skill_result.get("weighted_must_have_coverage", skill_result["must_have_coverage"])),
         "factors": factors,
     }

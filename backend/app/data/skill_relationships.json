@@ -1,0 +1,293 @@
+{
+  "python": {
+    "django": 0.80,
+    "flask": 0.80,
+    "fastapi": 0.80,
+    "pandas": 0.70,
+    "numpy": 0.70,
+    "pytest": 0.75,
+    "sqlalchemy": 0.70,
+    "pyspark": 0.65
+  },
+  "javascript": {
+    "react": 0.75,
+    "node.js": 0.80,
+    "express.js": 0.80,
+    "vue.js": 0.75,
+    "next.js": 0.70,
+    "jquery": 0.75
+  },
+  "java": {
+    "spring boot": 0.85,
+    "spring framework": 0.85,
+    "hibernate": 0.75,
+    "junit": 0.70
+  },
+  "c#": {
+    "asp.net": 0.75,
+    ".net": 0.65
+  },
+  "sql": {
+    "postgres": 0.75,
+    "mysql": 0.75,
+    "sqlite": 0.75,
+    "sql server": 0.75,
+    "oracle database": 0.75,
+    "stored procedures": 0.85,
+    "query optimization": 0.85
+  },
+  "aws": {
+    "amazon ec2": 0.85,
+    "amazon s3": 0.85,
+    "amazon eks": 0.85,
+    "amazon ecs": 0.85,
+    "amazon rds": 0.85,
+    "aws lambda": 0.85,
+    "aws glue": 0.85,
+    "aws cloudwatch": 0.85,
+    "aws cloudformation": 0.85,
+    "amazon cloudfront": 0.85,
+    "aws iam": 0.85
+  },
+  "azure": {
+    "azure functions": 0.85,
+    "azure kubernetes service": 0.85,
+    "azure blob storage": 0.85,
+    "azure data factory": 0.85,
+    "azure synapse": 0.85,
+    "azure virtual machines": 0.85
+  },
+  "gcp": {
+    "google compute engine": 0.85,
+    "google kubernetes engine": 0.85,
+    "google cloud storage": 0.85,
+    "google cloud run": 0.85,
+    "bigquery": 0.80
+  },
+  "cloud computing": {
+    "aws": 0.80,
+    "azure": 0.80,
+    "gcp": 0.80,
+    "openstack": 0.75
+  },
+  "kubernetes": {
+    "amazon eks": 0.85,
+    "azure kubernetes service": 0.85,
+    "google kubernetes engine": 0.85,
+    "helm": 0.75,
+    "openshift": 0.80
+  },
+  "docker": {
+    "docker compose": 0.95
+  },
+  "containerization": {
+    "docker": 0.90,
+    "podman": 0.85,
+    "kubernetes": 0.70
+  },
+  "ci/cd": {
+    "jenkins": 0.80,
+    "github actions": 0.80,
+    "gitlab ci": 0.85,
+    "tekton": 0.80,
+    "circleci": 0.85,
+    "argocd": 0.75
+  },
+  "infrastructure as code": {
+    "terraform": 0.90,
+    "aws cloudformation": 0.90,
+    "ansible": 0.75
+  },
+  "machine learning": {
+    "scikit-learn": 0.80,
+    "xgboost": 0.80,
+    "lightgbm": 0.80,
+    "catboost": 0.80,
+    "random forest": 0.85,
+    "decision tree": 0.85,
+    "support vector machine": 0.85,
+    "logistic regression": 0.80,
+    "supervised learning": 0.85,
+    "unsupervised learning": 0.85
+  },
+  "deep learning": {
+    "pytorch": 0.75,
+    "tensorflow": 0.75,
+    "keras": 0.75,
+    "neural networks": 0.85,
+    "convolutional neural network": 0.90,
+    "recurrent neural network": 0.90,
+    "lstm": 0.90,
+    "transformers": 0.80
+  },
+  "artificial intelligence": {
+    "machine learning": 0.80,
+    "deep learning": 0.80,
+    "nlp": 0.75,
+    "computer vision": 0.75,
+    "reinforcement learning": 0.80
+  },
+  "nlp": {
+    "bert": 0.80,
+    "roberta": 0.80,
+    "sentence transformers": 0.80,
+    "spacy": 0.80,
+    "nltk": 0.80,
+    "text classification": 0.85,
+    "sentiment analysis": 0.85,
+    "named entity recognition": 0.85,
+    "word2vec": 0.75,
+    "tf-idf": 0.70
+  },
+  "computer vision": {
+    "opencv": 0.80,
+    "mediapipe": 0.80,
+    "yolo": 0.85,
+    "resnet": 0.80,
+    "object detection": 0.90,
+    "image segmentation": 0.90,
+    "pose estimation": 0.90,
+    "image classification": 0.85
+  },
+  "generative ai": {
+    "large language models": 0.85,
+    "diffusion models": 0.85,
+    "generative adversarial networks": 0.85
+  },
+  "semantic search": {
+    "sentence transformers": 0.70,
+    "faiss": 0.65,
+    "vector databases": 0.65
+  },
+  "data analysis": {
+    "exploratory data analysis": 0.90,
+    "statistical analysis": 0.85,
+    "pandas": 0.65,
+    "power bi": 0.65,
+    "tableau": 0.65
+  },
+  "data visualization": {
+    "matplotlib": 0.85,
+    "seaborn": 0.85,
+    "plotly": 0.85,
+    "power bi": 0.80,
+    "tableau": 0.80
+  },
+  "business intelligence": {
+    "power bi": 0.85,
+    "tableau": 0.85,
+    "looker": 0.85,
+    "looker studio": 0.80
+  },
+  "data engineering": {
+    "data pipelines": 0.90,
+    "etl": 0.85,
+    "elt": 0.85,
+    "apache spark": 0.75,
+    "apache airflow": 0.75,
+    "apache kafka": 0.75,
+    "dbt": 0.75
+  },
+  "etl": {
+    "azure data factory": 0.75,
+    "aws glue": 0.75,
+    "apache nifi": 0.75
+  },
+  "unit testing": {
+    "pytest": 0.85,
+    "unittest": 0.85,
+    "junit": 0.85,
+    "jest": 0.80,
+    "vitest": 0.80
+  },
+  "automation testing": {
+    "selenium": 0.85,
+    "playwright": 0.85,
+    "cypress": 0.85,
+    "appium": 0.85
+  },
+  "performance testing": {
+    "jmeter": 0.85,
+    "locust": 0.85,
+    "load testing": 0.85
+  },
+  "version control": {
+    "git": 0.90
+  },
+  "agile": {
+    "scrum": 0.85,
+    "kanban": 0.80,
+    "sprint planning": 0.75
+  },
+  "cybersecurity": {
+    "network security": 0.85,
+    "application security": 0.85,
+    "penetration testing": 0.80,
+    "incident response": 0.80,
+    "vulnerability assessment": 0.80
+  },
+  "computer networking": {
+    "tcp/ip": 0.80,
+    "subnetting": 0.80,
+    "routing": 0.80,
+    "switching": 0.80,
+    "network troubleshooting": 0.85
+  },
+  "embedded systems": {
+    "esp32": 0.75,
+    "stm32": 0.80,
+    "arduino": 0.70,
+    "embedded c": 0.85,
+    "freertos": 0.85
+  },
+  "internet of things": {
+    "mqtt": 0.70,
+    "sensor integration": 0.75,
+    "esp32": 0.65
+  },
+  "financial accounting": {
+    "bookkeeping": 0.80,
+    "general ledger": 0.85,
+    "accounts payable": 0.75,
+    "accounts receivable": 0.75,
+    "bank reconciliation": 0.80
+  },
+  "financial analysis": {
+    "financial modeling": 0.85,
+    "cash flow analysis": 0.85,
+    "valuation": 0.80,
+    "financial reporting": 0.75
+  },
+  "digital marketing": {
+    "search engine optimization": 0.85,
+    "search engine marketing": 0.85,
+    "social media marketing": 0.85,
+    "email marketing": 0.80,
+    "content marketing": 0.80,
+    "google ads": 0.80
+  },
+  "customer relationship management": {
+    "salesforce": 0.80,
+    "hubspot": 0.80,
+    "zoho crm": 0.80
+  },
+  "human resource management": {
+    "recruitment": 0.75,
+    "employee relations": 0.80,
+    "performance management": 0.80,
+    "workforce planning": 0.80
+  },
+  "supply chain management": {
+    "procurement": 0.80,
+    "logistics management": 0.80,
+    "inventory management": 0.80,
+    "warehouse management": 0.75
+  },
+  "computer aided design": {
+    "autocad": 0.85,
+    "solidworks": 0.85,
+    "catia": 0.85,
+    "creo": 0.85,
+    "fusion 360": 0.85
+  }
+}
