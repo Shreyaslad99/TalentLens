@@ -1,97 +1,197 @@
 # TalentLens
 
-Local-first, privacy-preserving resume screening web application built with **FastAPI**, **SQLAlchemy**, **SQLite**, **Alembic**, and **Qwen3** embedding/reranker models.
+Local-first, privacy-preserving resume screening and job matching application. TalentLens uses Hugging Face NLP models, contextual skill matching and evidence-based scoring to support human recruiters. It also provides a private resume self-check for candidates.
 
-## Core Privacy & Decision Principles
-- **Private JDs stay private:** Candidate endpoints never return `private_jd`, scores, ranks, flags, or skill match results for company jobs.
-- **Public registration is candidate-only:** Admin accounts are created exclusively via `scripts/create_admin.py`.
-- **PII masking before scoring:** Emails, phones (including `+91`), URLs, LinkedIn/GitHub links, addresses, PIN/ZIP codes, DOB, age, gender, nationality, religion, marital status, and candidate names are masked before scoring.
-- **No model can verify whether resume claims are true:** Scoring and anti-gaming checks only measure textual/skill alignment and structural signals in the submitted document.
-- **A human makes every hiring decision:** Scores and flags are advisory only and never auto-reject candidates.
-- **Local models only:** No resume text is sent to external third-party APIs.
+**Validated logic baseline:** v4.2.1 · **UI development branch:** `talentlens-ui-redesign`
 
----
+## Features
 
-## Quick Setup (Windows PowerShell)
+- Candidate registration, login, job browsing, resume submission (PDF/DOCX), application tracking and private self-check.
+- Admin job creation, editing, publishing, applicant analysis, ranking, comparison, CSV export and settings.
+- Hybrid semantic and lexical evidence retrieval, cross-encoder reranking, contextual skill matching, skill aliases and directional skill relationships.
+- JD-aware scoring across technical skills, semantic relevance, practical experience, projects, education and certifications.
+- Experience-date parsing, overlapping employment range handling, analysis queue concurrency safeguards and stale-worker protection.
 
-1. **Create and prepare virtual environment (Python 3.11+):**
-   ```powershell
-   py -m venv fresh_env
-   .\fresh_env\Scripts\python.exe -m pip install -r requirements.txt
-   ```
-   *(If `py` is not registered on your system, substitute `python -m venv fresh_env`.)*
+## Technology stack
 
-2. **Configure environment:**
-   Copy `.env.example` to `.env` and customize `SECRET_KEY` and admin credentials.
+| Layer | Technology |
+| --- | --- |
+| Frontend | React, Vite, Tailwind CSS, React Router |
+| Backend | Python, FastAPI, SQLAlchemy, Pydantic |
+| Database | SQLite, Alembic migrations |
+| NLP | Hugging Face Transformers, Sentence Transformers, PyTorch |
+| Testing | pytest, Vitest, React Testing Library |
 
-3. **Run database migrations & bootstrap admin:**
-   ```powershell
-   .\fresh_env\Scripts\python.exe -m alembic upgrade head
-   .\fresh_env\Scripts\python.exe scripts\create_admin.py
-   ```
+## NLP models
 
-4. **Optional — seed demo jobs and applications:**
-   ```powershell
-   .\fresh_env\Scripts\python.exe scripts\seed_data.py
-   ```
+The recommended CPU backend is `sbert` (the default in the supplied environment example).
 
-5. **Run the web server & UI:**
-   ```powershell
-   .\fresh_env\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
-   ```
-   Open `http://127.0.0.1:8000` in your browser.
+| Role | Model |
+| --- | --- |
+| Embedding | `BAAI/bge-base-en-v1.5` |
+| Cross-encoder reranker | `BAAI/bge-reranker-base` |
 
----
+The embedding model retrieves relevant resume evidence; lexical retrieval complements semantic retrieval, and the reranker evaluates requirement/evidence pairs. Contextual skill matching distinguishes practical experience, skills-list mentions, partial knowledge and missing skills. Final scores combine relevant factors rather than treating semantic similarity as hiring suitability.
 
-## Model Tiers, Hardware & Download Sizes
+Alternative backends:
 
-When `SCORER_BACKEND=qwen`, TalentLens loads a two-stage local pipeline (Stage 1 embedding top-5 lines per requirement -> Stage 2 causal reranker probability):
+- `fake`: lightweight deterministic testing/demo backend; not a real NLP model.
+- `qwen`: optional Qwen3 embedding/reranker pairs with light (0.6B), balanced (4B) and max (8B) tiers. Larger tiers require substantially more memory and compute.
 
-| Tier (`MODEL_TIER`) | Embedding Model | Reranker Model | First-Time Download Size | Recommended Hardware |
-| :--- | :--- | :--- | :--- | :--- |
-| `light` (default) | `Qwen/Qwen3-Embedding-0.6B` | `Qwen/Qwen3-Reranker-0.6B` | ~2.4 GB total | CPU (16 GB RAM) or 4–8 GB GPU |
-| `balanced` | `Qwen/Qwen3-Embedding-4B` | `Qwen/Qwen3-Reranker-4B` | ~16 GB total | 16–24 GB VRAM GPU |
-| `max` | `Qwen/Qwen3-Embedding-8B` | `Qwen/Qwen3-Reranker-8B` | ~32 GB total | 32+ GB VRAM GPU |
+Optional NER uses `dslim/bert-base-NER`; its entities are admin-only and do not affect scores.
 
-Optional entity detection (`NER_ENABLED=true`): `dslim/bert-base-NER` (~430 MB). Entities (`ORG`, `LOC`) are admin-only and never affect scores.
+## Quick start (Windows PowerShell)
 
-### Switching Tiers
-1. Install PyTorch and Hugging Face Transformers:
-   `.\fresh_env\Scripts\python.exe -m pip install torch transformers accelerate`
-2. Set `SCORER_BACKEND=qwen` and `MODEL_TIER=light` (or `balanced` / `max`) in `.env`, or change the active `model_tier` in the Admin **Settings & Safety** tab (`PUT /api/admin/settings`).
+Use the existing repository directory if you already have the project. No additional clone is needed.
 
----
+### 1. Python environment
 
-## Environment Variables
+Python 3.11 is the tested version. Create a virtual environment only if one does not already exist.
 
-See [`.env.example`](.env.example) for the complete list:
-- `DATABASE_URL`: SQLAlchemy connection string (default `sqlite:///./test.db`)
-- `SECRET_KEY`: JWT signing secret
-- `ADMIN_EMAIL` / `ADMIN_PASSWORD`: Credentials used by `scripts/create_admin.py`
-- `SCORER_BACKEND`: `fake` (tests/demos) or `qwen`
-- `MODEL_TIER`: `light` | `balanced` | `max`
-- `SEMANTIC_WEIGHT` / `SKILL_WEIGHT`: Default `0.6` / `0.4`
-- `STRONG_THRESHOLD` / `PARTIAL_THRESHOLD`: Default `0.72` / `0.45`
-- `RETENTION_DAYS`: Default `180`
-- `SELF_CHECK_LIMIT_PER_HOUR`: Default `10`
-- `LOGIN_RATE_LIMIT_PER_MIN`: Default `10`
-- `CSRF_ENABLED`: `true` (double-submit `csrf_token` cookie + `X-CSRF-Token` header)
-- `STUCK_PENDING_MINUTES`: Default `10`
-
----
-
-## Evaluation & Calibration
-
-Evaluate ranking quality (Precision@N, Spearman rank correlation) per runnable tier and compute suggested thresholds from labeled data:
 ```powershell
-.\fresh_env\Scripts\python.exe scripts\evaluate.py --csv scripts\sample_labeled.csv --backend auto --top-n 3
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
----
+For CPU-only PyTorch, use the official PyTorch CPU installation instructions if needed. The first real NLP run requires downloading model weights; subsequent runs can reuse the cache.
 
-## Running Tests
+### 2. Configure the environment
 
-Tests run with `SCORER_BACKEND=fake` without downloading Hugging Face weights:
 ```powershell
-.\fresh_env\Scripts\python.exe -m pytest -v
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
+
+Set a unique random `SECRET_KEY` and your own admin credentials in `.env`. Never commit this file. The example credentials are for development only.
+
+### 3. Database and admin
+
+```powershell
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe scripts\create_admin.py
+```
+
+Optional demo data: `.\.venv\Scripts\python.exe scripts\seed_data.py` (use only a development database).
+
+### 4. Start the backend
+
+From the repository root:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+```
+
+Model warm-up may take time. API documentation: http://127.0.0.1:8000/docs
+
+### 5. Start the React frontend
+
+In a separate terminal, from the repository root:
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+Use a Node.js version supported by Vite 8 (Node 25.2.0 was used in the validated environment). Open the URL printed by Vite, normally http://localhost:5173. The development proxy forwards /api requests to port 8000.
+
+Alternatively, run `npm run build` inside frontend before starting/restarting the backend, then open http://127.0.0.1:8000 to use the compiled React application. Without a React build, the backend may serve the legacy frontend.
+
+### Reuse downloaded models (optional)
+
+Set `HF_HOME` to your existing Hugging Face cache directory before launching Python. Set `HF_HUB_OFFLINE=1` only when all required model files are already cached. These are machine-specific settings.
+
+## Configuration
+
+See [ .env.example ](.env.example) for the supplied development configuration.
+
+| Variable | Example value |
+| --- | --- |
+| APP_ENV | development |
+| DATABASE_URL | sqlite:///./test.db |
+| SCORER_BACKEND | sbert |
+| MODEL_TIER | light |
+| SBERT_EMBEDDING_MODEL | BAAI/bge-base-en-v1.5 |
+| SBERT_RERANKER_MODEL | BAAI/bge-reranker-base |
+| SEMANTIC_WEIGHT / SKILL_WEIGHT | 0.5 / 0.5 |
+| STRONG_THRESHOLD / PARTIAL_THRESHOLD | 0.60 / 0.35 |
+| NER_ENABLED | false |
+| RETENTION_DAYS | 180 |
+| SELF_CHECK_LIMIT_PER_HOUR | 100 (code default: 10) |
+| LOGIN_RATE_LIMIT_PER_MIN | 10 |
+| CSRF_ENABLED | true |
+| COOKIE_SECURE | false (local HTTP only) |
+
+Some scoring settings can be overridden through the admin settings API. The example values are development settings, not calibrated hiring thresholds.
+
+## Architecture
+
+```text
+frontend/src/
+  pages/          Candidate and admin screens
+  components/     Shared UI components
+  api/            HTTP client and API contracts
+  auth/           Session and role handling
+  test/           Frontend tests
+backend/app/
+  auth/           Authentication and authorization
+  jobs/           Job management
+  applications/   Resume submissions and application status
+  candidates/     Candidate endpoints and private self-check
+  admin/          Recruiter endpoints
+  services/       Parsing, masking, scoring, skills, analysis
+  data/           Skill lexicon and relationships
+  models/         SQLAlchemy models
+  db/             Database connection
+  tests/          Backend tests
+alembic/          Database migrations
+scripts/          Admin bootstrap, demo data and evaluation
+```
+
+## Privacy and decision principles
+
+- Candidate endpoints must not expose company private JDs, recruiter scores, ranks, flags or requirement evidence.
+- Public registration creates candidate accounts only; admins are bootstrapped through the admin script.
+- Personal identifiers are masked before scoring, including contact details and supported demographic identifiers. Masking is heuristic and is not a guarantee of complete anonymization.
+- Resume scoring runs locally; model weights may be downloaded from Hugging Face during setup.
+- No model verifies whether resume claims are true. Scores and flags are advisory, not automatic hiring or rejection decisions.
+- A human makes every hiring decision.
+
+## Testing and validation
+
+From the repository root:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -v
+cd frontend
+npm test
+npm run lint
+npm run build
+```
+
+Recorded local validation for the v4.2.1 logic baseline:
+
+| Check | Result |
+| --- | --- |
+| Backend automated tests | 66/66 passed |
+| Frontend automated tests | 18/18 passed |
+| Route/API integration checks | 20/20 passed |
+| Database migrations and core imports | Passed |
+| React production build | Passed |
+| Frontend lint | 12 warnings outstanding |
+| Complete browser end-to-end workflow | Not yet verified |
+
+A four-scenario synthetic benchmark with real BGE models produced scores of 97.55 (excellent), 81.66 (matching), 20.98 (partial) and 0.20 (unrelated), with approximately 2.17 seconds per resume in one warm CPU run. These are illustrative benchmark results, not measured real-world accuracy or fairness.
+
+For labeled-data evaluation:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\evaluate.py --csv scripts\sample_labeled.csv --backend auto --top-n 3
+```
+
+## UI development handover
+
+Work on `talentlens-ui-redesign` for visual changes. Keep `main` as the tested baseline. UI pages, shared components, styling and assets may be redesigned, while preserving routes, API request/response contracts, role restrictions, consent, error states and privacy behavior. Do not change scoring or database logic solely for visual redesign. Rerun the existing tests after changes.
+
+## Deployment considerations
+
+This is a tested development baseline, not a production security or hiring-quality certification. Before deployment, configure HTTPS, secure cookies, CSRF protection, strong unique credentials and secrets, and `APP_ENV=production`. Review data retention, access controls, rate limiting, model calibration and fairness. Complete real browser workflow testing and address remaining lint and development proxy error-handling issues.
