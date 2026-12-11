@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { jobsApi } from '../api/client'
@@ -148,39 +149,56 @@ export default function AdminJobFormPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-[40vh] items-center justify-center">
+      <div className="flex min-h-[45vh] items-center justify-center">
         <Spinner label="Loading job..." />
       </div>
     )
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="font-heading text-2xl font-bold text-foreground">
-          {isEdit ? 'Edit Job' : 'New Job'}
-        </h1>
+    <div className="mx-auto max-w-4xl space-y-7 pb-8">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div className="mb-2 flex items-center gap-2 text-sm text-muted-foreground">
+            <Link to="/admin" className="transition-colors hover:text-primary">
+              Admin
+            </Link>
+            <span>/</span>
+            <span>{isEdit ? 'Edit job' : 'New job'}</span>
+          </div>
+          <h1 className="font-heading text-3xl font-bold tracking-tight text-foreground">
+            {isEdit ? 'Edit Job' : 'Create a New Job'}
+          </h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+            Define the role, provide the job descriptions, and configure the skills used during candidate evaluation.
+          </p>
+        </div>
         <Link to="/admin">
-          <Button variant="ghost" size="sm">
+          <Button variant="secondary" size="sm">
+            <span aria-hidden="true">←</span>
             Back to jobs
           </Button>
         </Link>
       </div>
 
-      <Card>
-        <form onSubmit={handleSubmit} noValidate className="space-y-5">
-          {error && (
-            <div
-              role="alert"
-              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm font-medium text-destructive"
-            >
-              {error}
-            </div>
-          )}
+      {error && (
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+        >
+          <span className="mt-0.5 font-bold" aria-hidden="true">!</span>
+          <span>{error}</span>
+        </div>
+      )}
 
-          <div className="grid gap-4 sm:grid-cols-2">
+      <form onSubmit={handleSubmit} noValidate className="space-y-6">
+        <Card
+          title="Role details"
+          subtitle="Start with the basic information candidates will use to identify this opportunity."
+        >
+          <div className="grid gap-5 sm:grid-cols-2">
             <Input
-              label="Title"
+              label="Job title"
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -195,35 +213,78 @@ export default function AdminJobFormPage() {
             />
           </div>
 
-          <Textarea
-            label="Public Summary"
-            required
-            rows={3}
-            value={publicSummary}
-            onChange={(e) => setPublicSummary(e.target.value)}
-            hint="Visible to candidates on the public Open Positions page."
-          />
+          <div className="mt-5">
+            <Select
+              label="Job status"
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+              options={allowedStatuses.map((s) => ({ value: s, label: s }))}
+            />
+            <p className="mt-2 text-xs text-muted-foreground">
+              Available status changes depend on the job's current status.
+            </p>
+          </div>
+        </Card>
 
-          <Textarea
-            label="Private: candidates never see this"
-            required
-            rows={6}
-            value={privateJd}
-            onChange={(e) => setPrivateJd(e.target.value)}
-            hint="Used only for recruiter-side semantic scoring and skill suggestions."
-          />
+        <Card
+          title="Job descriptions"
+          subtitle="Keep the public-facing role summary separate from the private recruiter description."
+        >
+          <div className="space-y-5">
+            <div>
+              <Textarea
+                label="Public Summary"
+                required
+                rows={4}
+                value={publicSummary}
+                onChange={(e) => setPublicSummary(e.target.value)}
+                hint="Visible to candidates on the public Open Positions page."
+              />
+            </div>
 
-          <Select
-            label="Status"
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            options={allowedStatuses.map((s) => ({ value: s, label: s }))}
-          />
+            <div className="rounded-xl border border-amber-200/70 bg-amber-50/40 p-4">
+              <div className="mb-3 flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-100 text-sm text-amber-800">
+                  <span aria-hidden="true">🔒</span>
+                </span>
+                <div>
+                  <p className="text-sm font-semibold text-foreground">
+                    Private recruiter description
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Not visible to candidates
+                  </p>
+                </div>
+              </div>
+              <Textarea
+                label="Private: candidates never see this"
+                required
+                rows={7}
+                value={privateJd}
+                onChange={(e) => setPrivateJd(e.target.value)}
+                hint="Used only for recruiter-side semantic scoring and skill suggestions."
+              />
+            </div>
+          </div>
+        </Card>
 
-          {/* Skills editor */}
-          <div className="space-y-3 rounded-lg border border-border bg-background p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-medium text-foreground">Job Skills</span>
+        <Card
+          title="Job skills"
+          subtitle="Manage the skills associated with this role and identify which ones are essential."
+          actions={
+            <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+              {skills.length} {skills.length === 1 ? 'skill' : 'skills'}
+            </span>
+          }
+        >
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 p-4">
+              <div>
+                <p className="text-sm font-semibold text-foreground">Skill suggestions</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Generate suggestions from the private job description.
+                </p>
+              </div>
               <Button
                 type="button"
                 variant="secondary"
@@ -231,78 +292,122 @@ export default function AdminJobFormPage() {
                 onClick={handleSuggestSkills}
                 disabled={suggesting}
               >
-                {suggesting ? 'Suggesting...' : 'Suggest Skills from JD'}
+                {suggesting ? (
+                  <>
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-r-transparent" />
+                    Suggesting...
+                  </>
+                ) : (
+                  <>
+                    <span aria-hidden="true">✦</span>
+                    Suggest Skills from JD
+                  </>
+                )}
               </Button>
             </div>
 
-            <div className="flex flex-wrap items-end gap-2">
-              <div className="min-w-[180px] flex-1">
-                <Input
-                  label="Add skill"
-                  value={newSkillName}
-                  onChange={(e) => setNewSkillName(e.target.value)}
-                  placeholder="e.g. python, postgres"
-                />
+            <div>
+              <p className="mb-3 text-sm font-semibold text-foreground">Add a skill manually</p>
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="min-w-[180px] flex-1">
+                  <Input
+                    label="Skill name"
+                    value={newSkillName}
+                    onChange={(e) => setNewSkillName(e.target.value)}
+                    placeholder="e.g. python, postgres"
+                  />
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 pb-2.5 text-sm text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={newSkillMustHave}
+                    onChange={(e) => setNewSkillMustHave(e.target.checked)}
+                    className="h-4 w-4 rounded border-border accent-primary"
+                  />
+                  Must-have
+                </label>
+                <Button type="button" variant="primary" size="md" onClick={addSkill}>
+                  <span aria-hidden="true">+</span>
+                  Add skill
+                </Button>
               </div>
-              <label className="flex items-center gap-2 pb-2 text-sm text-foreground cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={newSkillMustHave}
-                  onChange={(e) => setNewSkillMustHave(e.target.checked)}
-                  className="h-4 w-4 rounded border-border"
-                />
-                <span>Must-have</span>
-              </label>
-              <Button type="button" variant="ghost" size="md" onClick={addSkill}>
-                Add
-              </Button>
             </div>
 
-            {skills.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No skills added yet.</p>
-            ) : (
-              <ul className="divide-y divide-border rounded-md border border-border bg-card">
-                {skills.map((skill) => (
-                  <li
-                    key={skill.skill_name}
-                    className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
-                  >
-                    <span className="font-medium text-foreground">{skill.skill_name}</span>
-                    <div className="flex items-center gap-3">
-                      <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={skill.must_have}
-                          onChange={() => toggleMustHave(skill.skill_name)}
-                          className="h-4 w-4 rounded border-border"
-                        />
-                        <span>Must-have</span>
-                      </label>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => removeSkill(skill.skill_name)}
-                      >
-                        Remove
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+            <div className="border-t border-border pt-4">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <p className="text-sm font-semibold text-foreground">Added skills</p>
+                <p className="text-xs text-muted-foreground">
+                  Toggle must-have for each skill.
+                </p>
+              </div>
 
+              {skills.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border bg-muted/20 px-5 py-9 text-center">
+                  <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-muted text-lg text-muted-foreground">
+                    +
+                  </div>
+                  <p className="text-sm font-semibold text-foreground">No skills added yet</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Add a skill manually or use suggestions from the job description.
+                  </p>
+                </div>
+              ) : (
+                <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+                  {skills.map((skill) => (
+                    <li
+                      key={skill.skill_name}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-muted/30"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold uppercase text-primary">
+                          {skill.skill_name.slice(0, 1)}
+                        </span>
+                        <span className="break-all text-sm font-semibold text-foreground">
+                          {skill.skill_name}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-4">
+                        <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                          <input
+                            type="checkbox"
+                            checked={skill.must_have}
+                            onChange={() => toggleMustHave(skill.skill_name)}
+                            className="h-4 w-4 rounded border-border accent-primary"
+                          />
+                          Must-have
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => removeSkill(skill.skill_name)}
+                          className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </Card>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <p className="text-xs text-muted-foreground">
+            {isEdit ? 'Your changes will be saved to this job.' : 'Review the details before creating the job.'}
+          </p>
           <div className="flex flex-wrap gap-3">
+            <Link to="/admin">
+              <Button variant="ghost" disabled={saving}>
+                Cancel
+              </Button>
+            </Link>
             <Button type="submit" variant="primary" disabled={saving}>
               {saving ? 'Saving...' : isEdit ? 'Save Changes' : 'Create Job'}
             </Button>
-            <Link to="/admin">
-              <Button variant="ghost">Cancel</Button>
-            </Link>
           </div>
-        </form>
-      </Card>
+        </div>
+      </form>
     </div>
   )
 }

@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { adminApi, applicationsApi } from '../api/client'
@@ -122,7 +123,7 @@ export default function AdminApplicantsPage() {
           aria-label={`Select ${row.candidate_email}`}
           checked={selectedIds.includes(row.application_id)}
           onChange={() => toggleSelect(row.application_id)}
-          className="h-4 w-4 rounded border-border"
+          className="h-4 w-4 rounded border-border accent-primary"
         />
       ),
     },
@@ -141,7 +142,7 @@ export default function AdminApplicantsPage() {
       render: (row) => (
         <Link
           to={`/admin/applications/${row.application_id}`}
-          className="font-medium text-primary underline"
+          className="font-semibold text-primary transition-colors hover:text-accent hover:underline"
         >
           {row.candidate_email}
         </Link>
@@ -152,14 +153,16 @@ export default function AdminApplicantsPage() {
       header: 'Score',
       render: (row) =>
         row.overall_score !== null && row.overall_score !== undefined ? (
-          <div className="flex items-center gap-2 min-w-[110px]">
+          <div className="flex min-w-[120px] items-center gap-2">
             <div className="h-2 w-16 overflow-hidden rounded-full bg-muted">
               <div
-                className="h-full bg-primary"
+                className="h-full rounded-full bg-gradient-to-r from-primary to-accent transition-all"
                 style={{ width: `${Math.min(100, Math.max(0, row.overall_score))}%` }}
               />
             </div>
-            <span className="font-mono text-xs font-semibold">{row.overall_score}</span>
+            <span className="font-mono text-xs font-bold text-foreground">
+              {row.overall_score}
+            </span>
           </div>
         ) : (
           <span className="text-xs text-muted-foreground">—</span>
@@ -169,7 +172,9 @@ export default function AdminApplicantsPage() {
       key: 'must_have_ratio',
       header: 'Must-Have',
       render: (row) => (
-        <span className="font-mono text-xs">{row.must_have_ratio || '—'}</span>
+        <span className="font-mono text-xs font-medium">
+          {row.must_have_ratio || '—'}
+        </span>
       ),
     },
     {
@@ -204,7 +209,7 @@ export default function AdminApplicantsPage() {
           aria-label={`Status for ${row.candidate_email}`}
           value={row.status}
           onChange={(e) => handleStatusChange(row.application_id, e.target.value)}
-          className="rounded-md border border-border bg-card px-2 py-1 text-xs text-foreground"
+          className="max-w-[150px] rounded-xl border border-border bg-card px-3 py-2 text-xs font-medium text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15"
         >
           {APP_STATUSES.map((st) => (
             <option key={st} value={st}>
@@ -229,54 +234,106 @@ export default function AdminApplicantsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="font-heading text-2xl font-bold text-foreground">
-            Ranked Applicants {data.job_title ? `— ${data.job_title}` : ''}
-          </h1>
-          <p className="mt-1 text-sm font-medium text-primary">
-            Scores support, not replace, your decision.
-          </p>
-        </div>
+      <section className="relative overflow-hidden rounded-3xl border border-primary/10 bg-gradient-to-br from-primary/[0.08] via-card to-accent/[0.07] p-6 shadow-sm sm:p-8">
+        <div className="pointer-events-none absolute -right-12 -top-20 h-64 w-64 rounded-full bg-accent/10 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 right-1/3 h-48 w-48 rounded-full bg-primary/10 blur-3xl" />
 
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={analyzing}
-            onClick={() => handleAnalyze(null)}
-          >
-            Analyze all
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={analyzing || selectedIds.length === 0}
-            onClick={() => handleAnalyze(selectedIds)}
-          >
-            Analyze selected ({selectedIds.length})
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={selectedIds.length < 2 || selectedIds.length > 3}
-            onClick={() =>
-              navigate(`/admin/compare?jobId=${jobId}&ids=${selectedIds.join(',')}`)
-            }
-          >
-            Compare (2–3)
-          </Button>
-          <a href={exportCsvUrl} download={`job_${jobId}_candidates.csv`}>
-            <Button variant="ghost" size="sm">
-              Export CSV
+        <div className="relative flex flex-col justify-between gap-6 xl:flex-row xl:items-start">
+          <div className="max-w-2xl">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <Badge variant="info">Recruitment workspace</Badge>
+              <Badge variant="neutral">Human-led decisions</Badge>
+            </div>
+
+            <p className="mb-2 text-xs font-bold uppercase tracking-[0.18em] text-primary">
+              Applicant management
+            </p>
+
+            <h1 className="font-heading text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
+              Ranked Applicants
+            </h1>
+
+            {data.job_title && (
+              <p className="mt-2 text-lg font-semibold text-muted-foreground">
+                {data.job_title}
+              </p>
+            )}
+
+            <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
+              Review applicant rankings, monitor analysis progress, and manage
+              application stages from one workspace.
+            </p>
+
+            <p className="mt-3 text-xs font-semibold text-primary">
+              Scores support, not replace, your decision.
+            </p>
+          </div>
+
+          <div className="relative flex flex-wrap gap-2 xl:max-w-[540px] xl:justify-end">
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={analyzing}
+              onClick={() => handleAnalyze(null)}
+            >
+              {analyzing ? 'Queuing...' : 'Analyze all'}
             </Button>
-          </a>
-        </div>
-      </div>
 
-      {/* Filters & Sorting */}
-      <Card>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={analyzing || selectedIds.length === 0}
+              onClick={() => handleAnalyze(selectedIds)}
+            >
+              Analyze selected ({selectedIds.length})
+            </Button>
+
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={selectedIds.length < 2 || selectedIds.length > 3}
+              onClick={() =>
+                navigate(`/admin/compare?jobId=${jobId}&ids=${selectedIds.join(',')}`)
+              }
+            >
+              Compare (2–3)
+            </Button>
+
+            <a href={exportCsvUrl} download={`job_${jobId}_candidates.csv`}>
+              <Button variant="ghost" size="sm">
+                Export CSV
+              </Button>
+            </a>
+          </div>
+        </div>
+
+        <div className="relative mt-7 grid grid-cols-2 gap-3 border-t border-border/70 pt-5 sm:grid-cols-3">
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">Total applicants</p>
+            <p className="mt-1 font-heading text-2xl font-extrabold tabular-nums text-foreground">
+              {data.total || 0}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">Current page</p>
+            <p className="mt-1 font-heading text-2xl font-extrabold tabular-nums text-foreground">
+              {page} <span className="text-base font-semibold text-muted-foreground">/ {totalPages}</span>
+            </p>
+          </div>
+          <div className="col-span-2 sm:col-span-1">
+            <p className="text-xs font-medium text-muted-foreground">Selected for actions</p>
+            <p className="mt-1 font-heading text-2xl font-extrabold tabular-nums text-foreground">
+              {selectedIds.length}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <Card
+        title="Filter and sort applicants"
+        subtitle="Refine the applicant list using the available criteria."
+      >
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <Select
             label="Sort by"
             value={sortBy}
@@ -293,6 +350,7 @@ export default function AdminApplicantsPage() {
               { value: 'status', label: 'Status' },
             ]}
           />
+
           <Select
             label="Order"
             value={sortDir}
@@ -305,6 +363,7 @@ export default function AdminApplicantsPage() {
               { value: 'asc', label: 'Ascending' },
             ]}
           />
+
           <Select
             label="Status"
             value={statusFilter}
@@ -317,6 +376,7 @@ export default function AdminApplicantsPage() {
               ...APP_STATUSES.map((s) => ({ value: s, label: s })),
             ]}
           />
+
           <Select
             label="Analysis state"
             value={analysisState}
@@ -332,6 +392,7 @@ export default function AdminApplicantsPage() {
               { value: 'failed', label: 'Failed' },
             ]}
           />
+
           <Input
             label="Minimum score"
             type="number"
@@ -344,8 +405,9 @@ export default function AdminApplicantsPage() {
             }}
             placeholder="0 - 100"
           />
+
           <div className="flex items-end pb-2">
-            <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 text-sm font-medium text-foreground transition hover:border-primary/30">
               <input
                 type="checkbox"
                 checked={missingMustHaveOnly}
@@ -353,7 +415,7 @@ export default function AdminApplicantsPage() {
                   setMissingMustHaveOnly(e.target.checked)
                   setPage(1)
                 }}
-                className="h-4 w-4 rounded border-border"
+                className="h-4 w-4 rounded border-border accent-primary"
               />
               <span>Missing must-have only</span>
             </label>
@@ -364,32 +426,56 @@ export default function AdminApplicantsPage() {
       {error && (
         <div
           role="alert"
-          className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive"
+          className="flex items-start justify-between gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm font-medium text-destructive"
         >
-          {error}
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError('')}
+            className="shrink-0 font-bold"
+            aria-label="Dismiss error"
+          >
+            ×
+          </button>
         </div>
       )}
 
       {loading ? (
-        <div className="flex min-h-[30vh] items-center justify-center">
-          <Spinner label="Loading ranked applicants..." />
-        </div>
-      ) : (
         <Card>
-          <Table
-            columns={columns}
-            rows={data.items || []}
-            rowKey="application_id"
-            emptyMessage="No applicants match the current filters."
-          />
+          <div className="flex min-h-[30vh] flex-col items-center justify-center gap-3">
+            <Spinner label="Loading ranked applicants..." />
+            <p className="text-xs text-muted-foreground">
+              Please wait while the applicant list is loaded.
+            </p>
+          </div>
+        </Card>
+      ) : (
+        <Card
+          title="Applicant list"
+          subtitle={`Showing results for the current filters. ${data.total || 0} applicant(s) found.`}
+        >
+          <div className="overflow-x-auto">
+            <Table
+              columns={columns}
+              rows={data.items || []}
+              rowKey="application_id"
+              emptyMessage="No applicants match the current filters."
+            />
+          </div>
 
-          <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
-            <span>
-              Page {page} of {totalPages} ({data.total || 0} total)
-            </span>
+          <div className="mt-5 flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-semibold text-foreground">
+                Page {page} of {totalPages}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {data.total || 0} total applicant(s)
+              </p>
+            </div>
+
             <div className="flex gap-2">
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="sm"
                 disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
@@ -397,7 +483,7 @@ export default function AdminApplicantsPage() {
                 Previous
               </Button>
               <Button
-                variant="ghost"
+                variant="primary"
                 size="sm"
                 disabled={page >= totalPages}
                 onClick={() => setPage((p) => p + 1)}

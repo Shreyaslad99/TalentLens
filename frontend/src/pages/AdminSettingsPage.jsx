@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react'
 import { adminApi } from '../api/client'
 import { Button, Card, Input, Select, Spinner, Textarea, Toast } from '../components'
@@ -79,35 +80,44 @@ export default function AdminSettingsPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-[40vh] items-center justify-center">
+      <div className="flex min-h-[45vh] items-center justify-center">
         <Spinner label="Loading settings..." />
       </div>
     )
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-4xl space-y-7 pb-8">
       <div>
-        <h1 className="font-heading text-2xl font-bold text-foreground">
+        <div className="mb-2 flex items-center gap-2 text-sm text-muted-foreground">
+          <span>Admin</span>
+          <span>/</span>
+          <span>Settings</span>
+        </div>
+        <h1 className="font-heading text-3xl font-bold tracking-tight text-foreground">
           Scoring &amp; Safety Settings
         </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Configure skill lexicon, scoring weights, thresholds, and active model tier.
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+          Configure scoring weights, evaluation thresholds, model tier, data retention, and the skill lexicon.
         </p>
       </div>
 
-      <Card>
-        <form onSubmit={handleSave} noValidate className="space-y-5">
-          {error && (
-            <div
-              role="alert"
-              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm font-medium text-destructive"
-            >
-              {error}
-            </div>
-          )}
+      {error && (
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+        >
+          <span className="mt-0.5 font-bold" aria-hidden="true">!</span>
+          <span>{error}</span>
+        </div>
+      )}
 
-          <div className="grid gap-4 sm:grid-cols-2">
+      <form onSubmit={handleSave} noValidate className="space-y-6">
+        <Card
+          title="Scoring configuration"
+          subtitle="Control how semantic relevance and skill matching contribute to candidate evaluation."
+        >
+          <div className="grid gap-5 sm:grid-cols-2">
             <Input
               label="Semantic Weight"
               type="number"
@@ -122,6 +132,44 @@ export default function AdminSettingsPage() {
               value={skillWeight}
               onChange={(e) => setSkillWeight(e.target.value)}
             />
+          </div>
+
+          <div className="mt-5 rounded-xl border border-border bg-muted/30 p-4">
+            <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Current weight distribution
+            </p>
+            <div className="flex h-3 overflow-hidden rounded-full bg-muted">
+              <div
+                className="bg-primary transition-all duration-300"
+                style={{
+                  width: `${Math.max(0, Math.min(100, Number(semanticWeight) * 100 || 0))}%`,
+                }}
+              />
+              <div
+                className="bg-teal-500 transition-all duration-300"
+                style={{
+                  width: `${Math.max(0, Math.min(100, Number(skillWeight) * 100 || 0))}%`,
+                }}
+              />
+            </div>
+            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
+              <span className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-sm bg-primary" />
+                Semantic: {semanticWeight}
+              </span>
+              <span className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-sm bg-teal-500" />
+                Skills: {skillWeight}
+              </span>
+            </div>
+          </div>
+        </Card>
+
+        <Card
+          title="Evaluation thresholds"
+          subtitle="Set the score boundaries used to classify candidate evaluation results."
+        >
+          <div className="grid gap-5 sm:grid-cols-2">
             <Input
               label="Strong Threshold (0–1)"
               type="number"
@@ -136,6 +184,14 @@ export default function AdminSettingsPage() {
               value={partialThreshold}
               onChange={(e) => setPartialThreshold(e.target.value)}
             />
+          </div>
+        </Card>
+
+        <Card
+          title="Model & retention"
+          subtitle="Choose the active model tier and configure the retention period."
+        >
+          <div className="grid gap-5 sm:grid-cols-2">
             <Select
               label="Active Model Tier"
               value={modelTier}
@@ -153,20 +209,42 @@ export default function AdminSettingsPage() {
               onChange={(e) => setRetentionDays(e.target.value)}
             />
           </div>
+        </Card>
+
+        <Card
+          title="Skill lexicon"
+          subtitle="Maintain the JSON mapping of skills to their recognized aliases."
+        >
+          <div className="mb-4 flex items-start gap-3 rounded-xl border border-blue-200/70 bg-blue-50/50 p-4">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-sm font-bold text-blue-700">
+              {'{}'}
+            </span>
+            <div>
+              <p className="text-sm font-semibold text-blue-900">JSON configuration</p>
+              <p className="mt-1 text-xs leading-5 text-blue-800/80">
+                Enter a valid JSON object mapping each skill to its aliases array. Invalid JSON will prevent saving.
+              </p>
+            </div>
+          </div>
 
           <Textarea
             label="Skill Lexicon (JSON)"
-            rows={10}
+            rows={12}
             value={lexiconJson}
             onChange={(e) => setLexiconJson(e.target.value)}
-            className="font-mono text-xs"
+            className="font-mono text-xs leading-6"
           />
+        </Card>
 
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <p className="text-xs text-muted-foreground">
+            Changes are applied when you save the settings.
+          </p>
           <Button type="submit" variant="primary" disabled={saving}>
             {saving ? 'Saving...' : 'Save Settings'}
           </Button>
-        </form>
-      </Card>
+        </div>
+      </form>
 
       <Toast message={toast} onClose={() => setToast('')} />
     </div>

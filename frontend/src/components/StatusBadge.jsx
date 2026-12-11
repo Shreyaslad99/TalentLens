@@ -1,3 +1,4 @@
+
 import Badge from './Badge'
 
 const STATUS_MAP = {
@@ -27,7 +28,12 @@ const STATUS_MAP = {
 
 export default function StatusBadge({ status, className = '' }) {
   const key = String(status || '').trim().toLowerCase()
-  const config = STATUS_MAP[key] || { variant: 'neutral', label: status || 'Unknown' }
+
+  const config = STATUS_MAP[key] || {
+    variant: 'neutral',
+    label: status || 'Unknown',
+  }
+
   return (
     <Badge variant={config.variant} className={className}>
       {config.label}

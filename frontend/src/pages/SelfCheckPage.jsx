@@ -1,4 +1,5 @@
-﻿import { useState } from 'react'
+﻿
+import { useState } from 'react'
 import { candidatesApi } from '../api/client'
 import {
   Badge,
@@ -29,8 +30,10 @@ export default function SelfCheckPage() {
   const handleJdFileUpload = async (e) => {
     const file = e.target.files?.[0]
     if (!file) return
+
     const text = await file.text()
     setJdText(text)
+    e.target.value = ''
   }
 
   const handleSubmit = async (e) => {
@@ -41,16 +44,19 @@ export default function SelfCheckPage() {
       setFormError('Please paste or upload your own job description.')
       return
     }
+
     if (!resumeFile && !resumeText.trim()) {
       setFormError('Please upload a PDF/DOCX resume or paste resume text.')
       return
     }
+
     if (!consent) {
       setFormError('Please confirm consent to run the private self-check.')
       return
     }
 
     setLoading(true)
+
     try {
       const data = await candidatesApi.selfCheck({
         jdText: jdText.trim(),
@@ -58,6 +64,7 @@ export default function SelfCheckPage() {
         file: resumeFile,
         resumeText: resumeText.trim(),
       })
+
       setResult(data)
     } catch (err) {
       if (err?.status === 429) {
@@ -74,6 +81,7 @@ export default function SelfCheckPage() {
 
   const matchedSkills = result?.skill_breakdown?.matched_skills || []
   const missingSkills = result?.skill_breakdown?.missing_skills || []
+
   const requirementRows = (result?.requirement_evidence || []).map((ev, idx) => ({
     id: idx,
     requirement: ev.requirement,
@@ -82,8 +90,22 @@ export default function SelfCheckPage() {
   }))
 
   const reqColumns = [
-    { key: 'requirement', header: 'Requirement' },
-    { key: 'closestLine', header: 'Closest Resume Line' },
+    {
+      key: 'requirement',
+      header: 'Requirement',
+      render: (row) => (
+        <span className="font-semibold text-foreground">{row.requirement}</span>
+      ),
+    },
+    {
+      key: 'closestLine',
+      header: 'Resume evidence',
+      render: (row) => (
+        <span className="text-sm leading-6 text-muted-foreground">
+          {row.closestLine}
+        </span>
+      ),
+    },
     {
       key: 'label',
       header: 'Match',
@@ -96,40 +118,84 @@ export default function SelfCheckPage() {
   ]
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-heading text-2xl font-bold text-foreground">
-          Private Resume Self-Check
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Test your resume against your own job description. Personal identifiers are masked before
-          scoring, and results are never stored in company job pipelines.
-        </p>
-      </div>
+    <div className="space-y-8">
+      <section className="relative overflow-hidden rounded-3xl border border-blue-100 bg-gradient-to-br from-blue-950 via-blue-900 to-indigo-800 px-6 py-9 text-white shadow-xl shadow-blue-950/10 sm:px-9 sm:py-11">
+        <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-teal-400/15 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-blue-400/20 blur-3xl" />
 
-      <Card title="Check Your Resume">
-        <form onSubmit={handleSubmit} noValidate className="space-y-5">
-          {formError && (
-            <div
-              role="alert"
-              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm font-medium text-destructive"
-            >
-              {formError}
-            </div>
-          )}
+        <div className="relative z-10 max-w-2xl">
+          <Badge variant="info" className="border-white/20 bg-white/10 text-blue-100">
+            PRIVATE RESUME TOOL
+          </Badge>
 
-          <div className="space-y-2">
+          <h1 className="mt-5 font-heading text-3xl font-extrabold tracking-tight sm:text-4xl">
+            Understand your resume.
+            <span className="block text-teal-300">Prepare with confidence.</span>
+          </h1>
+
+          <p className="mt-4 text-sm leading-7 text-blue-100 sm:text-base">
+            Compare your resume against a job description of your choice.
+            Discover relevant skills, identify gaps, and get suggestions to
+            improve your application.
+          </p>
+
+          <div className="mt-7 flex flex-wrap gap-5 border-t border-white/15 pt-5 text-xs font-medium text-blue-100">
+            <span className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-teal-300" />
+              Private self-check
+            </span>
+            <span className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-teal-300" />
+              Identifier masking
+            </span>
+            <span className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-teal-300" />
+              Personal improvement insights
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <section className="grid gap-5 lg:grid-cols-[1fr_1fr]">
+        <Card className="h-full">
+          <div className="mb-6">
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-accent">
+              Step 01
+            </p>
+            <h2 className="mt-2 font-heading text-xl font-bold text-foreground">
+              Job description
+            </h2>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              Paste the job description you want to compare your resume against.
+            </p>
+          </div>
+
+          <div className="space-y-3">
             <Textarea
-              label="Your Job Description"
+              label="Your job description"
               required
-              rows={5}
+              rows={8}
               value={jdText}
               onChange={(e) => setJdText(e.target.value)}
-              placeholder="Paste the job description you want to check against..."
+              placeholder="Paste the job description here..."
             />
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <label className="cursor-pointer underline hover:text-foreground">
-                Or load JD from a .txt file
+
+            <div className="rounded-xl border border-dashed border-border bg-muted/30 p-4">
+              <p className="text-xs font-semibold text-foreground">
+                Prefer uploading a file?
+              </p>
+              <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-primary hover:underline">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  aria-hidden="true"
+                >
+                  <path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+                </svg>
+                Upload a .txt or .md file
                 <input
                   type="file"
                   accept=".txt,.md,text/plain"
@@ -139,85 +205,173 @@ export default function SelfCheckPage() {
               </label>
             </div>
           </div>
+        </Card>
 
-          <Dropzone
-            selectedFile={resumeFile}
-            error={fileError}
-            onFileSelect={(selected, err) => {
-              setResumeFile(selected)
-              setFileError(err || '')
-            }}
-          />
+        <Card className="h-full">
+          <div className="mb-6">
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-accent">
+              Step 02
+            </p>
+            <h2 className="mt-2 font-heading text-xl font-bold text-foreground">
+              Your resume
+            </h2>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              Upload your resume or paste its text below.
+            </p>
+          </div>
 
-          <Textarea
-            label="Or Paste Resume Text"
-            rows={4}
-            value={resumeText}
-            onChange={(e) => setResumeText(e.target.value)}
-            placeholder="Paste plain resume text if you prefer not to upload a file..."
-          />
-
-          <label className="flex items-start gap-2.5 text-sm text-foreground cursor-pointer">
-            <input
-              type="checkbox"
-              checked={consent}
-              onChange={(e) => setConsent(e.target.checked)}
-              className="mt-1 h-4 w-4 rounded border-border text-primary"
+          <div className="space-y-5">
+            <Dropzone
+              selectedFile={resumeFile}
+              error={fileError}
+              onFileSelect={(selected, err) => {
+                setResumeFile(selected)
+                setFileError(err || '')
+              }}
             />
-            <span>
-              I consent to local PII masking and software scoring for this private self-check.
-            </span>
-          </label>
 
-          <Button type="submit" variant="primary" disabled={loading}>
-            {loading ? 'Checking resume...' : 'Check my resume'}
-          </Button>
+            <div className="relative flex items-center gap-3">
+              <div className="h-px flex-1 bg-border" />
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                OR
+              </span>
+              <div className="h-px flex-1 bg-border" />
+            </div>
+
+            <Textarea
+              label="Paste resume text"
+              rows={5}
+              value={resumeText}
+              onChange={(e) => setResumeText(e.target.value)}
+              placeholder="Paste your plain resume text here..."
+            />
+          </div>
+        </Card>
+      </section>
+
+      <Card>
+        <div className="mb-5">
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-accent">
+            Step 03
+          </p>
+          <h2 className="mt-2 font-heading text-xl font-bold text-foreground">
+            Review and run your self-check
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Confirm your consent before processing your information.
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} noValidate className="space-y-5">
+          <div className="rounded-xl border border-teal-100 bg-teal-50/60 p-4">
+            <label className="flex cursor-pointer items-start gap-3">
+              <input
+                type="checkbox"
+                checked={consent}
+                onChange={(e) => setConsent(e.target.checked)}
+                className="mt-1 h-4 w-4 shrink-0 rounded border-border text-primary focus:ring-primary"
+              />
+              <span className="text-sm leading-6 text-teal-950">
+                I consent to local PII masking and software scoring for this private
+                self-check.
+              </span>
+            </label>
+          </div>
+
+          {formError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm font-medium text-destructive"
+            >
+              {formError}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" variant="primary" size="lg" disabled={loading}>
+              {loading ? 'Checking your resume...' : 'Check my resume'}
+              {!loading && <span aria-hidden="true">→</span>}
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              Results are for personal guidance.
+            </span>
+          </div>
         </form>
       </Card>
 
       {result && (
-        <div className="space-y-6">
+        <section className="space-y-6">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-accent">
+                Your results
+              </p>
+              <h2 className="mt-2 font-heading text-2xl font-bold text-foreground">
+                Resume analysis
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Review the insights below to identify possible improvements.
+              </p>
+            </div>
+
+            <Badge variant="info">Private self-check results</Badge>
+          </div>
+
           {result._mock && (
-            <div className="rounded-md border border-band-partial/40 bg-card px-4 py-2 text-xs font-medium text-foreground">
-              sample data â€” {result._mockLabel || 'Mock response'}
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
+              Sample data — {result._mockLabel || 'Mock response'}
             </div>
           )}
 
-          <div className="grid gap-6 md:grid-cols-3">
-            <ScoreGauge score={result.overall_score} label="Overall Match" />
+          <div className="grid gap-5 md:grid-cols-3">
+            <div className="flex items-center justify-center rounded-2xl border border-border bg-card p-5 shadow-sm">
+              <ScoreGauge score={result.overall_score} label="Overall Match" />
+            </div>
 
-            <Card title="Skills Breakdown" className="md:col-span-2">
-              <div className="space-y-4">
+            <Card title="Skills breakdown" className="md:col-span-2">
+              <div className="space-y-6">
                 <div>
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Matched skills
-                  </h3>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Matched skills
+                    </h3>
+                    <Badge variant="success">{matchedSkills.length} matched</Badge>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap gap-2">
                     {matchedSkills.length > 0 ? (
-                      matchedSkills.map((s) => (
-                        <Badge key={s} variant="success">
-                          {s}
+                      matchedSkills.map((skill) => (
+                        <Badge key={skill} variant="success">
+                          {skill}
                         </Badge>
                       ))
                     ) : (
-                      <span className="text-xs text-muted-foreground">No matched skills found.</span>
+                      <span className="text-sm text-muted-foreground">
+                        No matched skills found.
+                      </span>
                     )}
                   </div>
                 </div>
 
-                <div>
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Missing skills
-                  </h3>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
+                <div className="border-t border-border pt-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Missing skills
+                    </h3>
+                    <Badge variant="danger">{missingSkills.length} identified</Badge>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap gap-2">
                     {missingSkills.length > 0 ? (
-                      missingSkills.map((s) => (
-                        <Badge key={s} variant="danger">
-                          {s}
+                      missingSkills.map((skill) => (
+                        <Badge key={skill} variant="danger">
+                          {skill}
                         </Badge>
                       ))
                     ) : (
-                      <span className="text-xs text-muted-foreground">No missing skills detected.</span>
+                      <span className="text-sm text-muted-foreground">
+                        No missing skills detected.
+                      </span>
                     )}
                   </div>
                 </div>
@@ -225,7 +379,10 @@ export default function SelfCheckPage() {
             </Card>
           </div>
 
-          <Card title="Requirement Evidence">
+          <Card
+            title="Requirement evidence"
+            subtitle="See how the available resume text relates to each job requirement."
+          >
             <Table
               columns={reqColumns}
               rows={requirementRows}
@@ -234,14 +391,58 @@ export default function SelfCheckPage() {
             />
           </Card>
 
-          <Card title="Improvement Suggestions">
-            <ul className="list-disc space-y-2 pl-5 text-sm text-foreground">
-              {(result.improvement_tips || []).map((tip, idx) => (
-                <li key={idx}>{tip}</li>
-              ))}
-            </ul>
+          <Card
+            title="Improvement suggestions"
+            subtitle="Ideas to help strengthen your resume for this role."
+          >
+            {(result.improvement_tips || []).length > 0 ? (
+              <div className="space-y-3">
+                {(result.improvement_tips || []).map((tip, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-start gap-3 rounded-xl border border-border bg-muted/30 p-4"
+                  >
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-xs font-bold text-primary">
+                      {idx + 1}
+                    </span>
+                    <p className="text-sm leading-6 text-foreground">{tip}</p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                No improvement suggestions are available.
+              </p>
+            )}
           </Card>
-        </div>
+
+          <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5">
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-amber-700 shadow-sm">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-5 w-5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 11v5M12 7h.01" />
+                </svg>
+              </span>
+              <div>
+                <h3 className="text-sm font-bold text-amber-950">
+                  A helpful guide, not a hiring decision
+                </h3>
+                <p className="mt-1 text-sm leading-6 text-amber-900/80">
+                  Your self-check results are advisory. A match score does not
+                  guarantee an interview or determine your suitability for a role.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
       )}
     </div>
   )

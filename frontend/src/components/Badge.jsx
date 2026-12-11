@@ -1,70 +1,100 @@
+
 const VARIANT_CLASSES = {
   neutral: 'border-border bg-muted text-foreground',
-  info: 'border-secondary/30 bg-secondary/10 text-secondary',
-  success: 'border-band-strong/30 bg-band-strong/10 text-band-strong',
-  warning: 'border-band-partial/30 bg-band-partial/10 text-band-partial',
-  danger: 'border-destructive/30 bg-destructive/10 text-destructive',
+  info: 'border-blue-200 bg-blue-50 text-blue-700',
+  success: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  warning: 'border-amber-200 bg-amber-50 text-amber-700',
+  danger: 'border-red-200 bg-red-50 text-red-700',
 }
 
 function DefaultBadgeIcon({ variant }) {
+  const common = 'h-3.5 w-3.5'
+
   if (variant === 'success') {
     return (
-      <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+      <svg
+        className={common}
+        viewBox="0 0 20 20"
+        fill="currentColor"
+        aria-hidden="true"
+      >
         <path
           fillRule="evenodd"
-          d="M16.704 5.29a1 1 0 010 1.42l-7.5 7.5a1 1 0 01-1.414 0l-3.5-3.5a1 1 0 011.414-1.42L8.5 12.086l6.793-6.796a1 1 0 011.411 0z"
+          d="M16.704 5.29a1 1 0 0 1 .006 1.414l-7.2 7.2a1 1 0 0 1-1.414 0l-3.2-3.2A1 1 0 0 1 6.31 9.29l2.493 2.493 6.493-6.493a1 1 0 0 1 1.408 0Z"
           clipRule="evenodd"
         />
       </svg>
     )
   }
+
   if (variant === 'warning') {
     return (
-      <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+      <svg
+        className={common}
+        viewBox="0 0 20 20"
+        fill="currentColor"
+        aria-hidden="true"
+      >
         <path
           fillRule="evenodd"
-          d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 6a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 6zm0 9a1 1 0 100-2 1 1 0 000 2z"
+          d="M9.401 2.927a1.75 1.75 0 0 1 3.198 0l6.02 13.09A1.75 1.75 0 0 1 17.02 18.5H2.98a1.75 1.75 0 0 1-1.599-2.483l6.02-13.09ZM10 7a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 7Zm0 7.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"
           clipRule="evenodd"
         />
       </svg>
     )
   }
+
   if (variant === 'danger') {
     return (
-      <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+      <svg
+        className={common}
+        viewBox="0 0 20 20"
+        fill="currentColor"
+        aria-hidden="true"
+      >
         <path
           fillRule="evenodd"
-          d="M10 18a8 8 0 100-16 8 8 0 000 16zm2.28-10.72a.75.75 0 00-1.06-1.06L10 8.94 8.78 7.72a.75.75 0 00-1.06 1.06L8.94 10l-1.22 1.22a.75.75 0 101.06 1.06L10 11.06l1.22 1.22a.75.75 0 101.06-1.06L11.06 10l1.22-1.22z"
+          d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM7.293 7.293a1 1 0 0 1 1.414 0L10 8.586l1.293-1.293a1 1 0 1 1 1.414 1.414L11.414 10l1.293 1.293a1 1 0 0 1-1.414 1.414L10 11.414l-1.293 1.293a1 1 0 0 1-1.414-1.414L8.586 10 7.293 8.707a1 1 0 0 1 0-1.414Z"
           clipRule="evenodd"
         />
       </svg>
     )
   }
+
   if (variant === 'info') {
     return (
-      <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+      <svg
+        className={common}
+        viewBox="0 0 20 20"
+        fill="currentColor"
+        aria-hidden="true"
+      >
         <path
           fillRule="evenodd"
-          d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a.75.75 0 000 1.5h.253a.25.25 0 01.244.304l-.459 2.066A1.75 1.75 0 0010.747 15H11a.75.75 0 000-1.5h-.253a.25.25 0 01-.244-.304l.459-2.066A1.75 1.75 0 009.253 9H9z"
+          d="M18 10A8 8 0 1 1 2 10a8 8 0 0 1 16 0ZM10 8a1 1 0 1 0 0-2 1 1 0 0 0 0 2Zm1 2a1 1 0 1 0-2 0v4a1 1 0 1 0 2 0v-4Z"
           clipRule="evenodd"
         />
       </svg>
     )
   }
-  return (
-    <svg className="h-3 w-3 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-      <circle cx="10" cy="10" r="4" />
-    </svg>
-  )
+
+  return null
 }
 
-export default function Badge({ children, variant = 'neutral', icon = null, className = '' }) {
+export default function Badge({
+  children,
+  variant = 'neutral',
+  icon = null,
+  className = '',
+}) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${VARIANT_CLASSES[variant] || VARIANT_CLASSES.neutral} ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold tracking-wide ${
+        VARIANT_CLASSES[variant] || VARIANT_CLASSES.neutral
+      } ${className}`}
     >
       {icon || <DefaultBadgeIcon variant={variant} />}
-      <span>{children}</span>
+      {children}
     </span>
   )
 }

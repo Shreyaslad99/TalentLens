@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { authApi } from '../api/client'
 import { AuthContext } from './useAuth'
@@ -24,13 +25,17 @@ export function AuthProvider({ children, initialUser = undefined }) {
 
   const refreshAuth = useCallback(async () => {
     setLoading(true)
+
     try {
       const session = await authApi.getSession()
       setBackendReady(true)
       setUser(session?.authenticated && session.user ? session.user : null)
       setLoading(false)
     } catch (err) {
-      if (isNetworkError(err) && Date.now() - bootStart.current < BACKEND_BOOT_TIMEOUT) {
+      if (
+        isNetworkError(err) &&
+        Date.now() - bootStart.current < BACKEND_BOOT_TIMEOUT
+      ) {
         setBackendReady(false)
         retryTimer.current = setTimeout(() => refreshAuth(), RETRY_INTERVAL)
       } else {
@@ -46,6 +51,7 @@ export function AuthProvider({ children, initialUser = undefined }) {
       bootStart.current = Date.now()
       refreshAuth()
     }
+
     return () => {
       if (retryTimer.current) clearTimeout(retryTimer.current)
     }
@@ -75,25 +81,43 @@ export function AuthProvider({ children, initialUser = undefined }) {
 
   if (!backendReady) {
     return (
-      <div style={{
-        display: 'flex', flexDirection: 'column', alignItems: 'center',
-        justifyContent: 'center', minHeight: '100vh', gap: '12px',
-        fontFamily: 'sans-serif', color: '#64748b',
-      }}>
-        <div style={{
-          width: 36, height: 36, border: '3px solid #e2e8f0',
-          borderTop: '3px solid #38bdf8', borderRadius: '50%',
-          animation: 'spin 0.8s linear infinite',
-        }} />
-        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-        <span style={{ fontSize: 14 }}>Connecting to server…</span>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-background px-6 text-center">
+        <div className="flex w-full max-w-sm flex-col items-center rounded-3xl border border-border bg-card px-8 py-10 shadow-xl shadow-slate-900/5">
+          <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50">
+            <div className="h-9 w-9 animate-spin rounded-full border-[3px] border-blue-100 border-t-primary" />
+          </div>
+
+          <h2 className="font-heading text-lg font-bold tracking-tight text-foreground">
+            Connecting to TalentLens
+          </h2>
+
+          <p className="mt-2 max-w-xs text-sm leading-6 text-muted-foreground">
+            We're establishing a connection with the server. Please wait a moment.
+          </p>
+
+          <div className="mt-6 flex items-center gap-2">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
+            <span className="text-xs font-semibold tracking-wide text-muted-foreground">
+              Connecting to server…
+            </span>
+          </div>
+        </div>
       </div>
     )
   }
 
   return (
     <AuthContext.Provider
-      value={{ user, role, isAuthenticated: Boolean(user), loading, login, register, logout, refreshAuth }}
+      value={{
+        user,
+        role,
+        isAuthenticated: Boolean(user),
+        loading,
+        login,
+        register,
+        logout,
+        refreshAuth,
+      }}
     >
       {children}
     </AuthContext.Provider>

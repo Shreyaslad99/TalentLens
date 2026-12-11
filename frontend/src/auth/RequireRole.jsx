@@ -1,3 +1,4 @@
+
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from './useAuth'
 import Spinner from '../components/Spinner'
@@ -12,8 +13,13 @@ export default function RequireRole({ allowedRoles = [], children }) {
 
   if (loading) {
     return (
-      <div className="flex min-h-[40vh] items-center justify-center">
-        <Spinner label="Checking session..." />
+      <div className="flex min-h-[40vh] items-center justify-center px-4">
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card px-8 py-7 shadow-sm">
+          <Spinner label="Checking session..." />
+          <p className="text-xs font-medium text-muted-foreground">
+            Verifying your access
+          </p>
+        </div>
       </div>
     )
   }
@@ -23,7 +29,11 @@ export default function RequireRole({ allowedRoles = [], children }) {
       <Navigate
         to="/unauthorized"
         replace
-        state={{ from: location.pathname, currentRole: role, requiredRoles: allowedRoles }}
+        state={{
+          from: location.pathname,
+          currentRole: role,
+          requiredRoles: allowedRoles,
+        }}
       />
     )
   }
