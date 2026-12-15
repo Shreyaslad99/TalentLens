@@ -41,9 +41,9 @@ RELATIONSHIPS_PATH = os.path.join(
 
 EXACT_MATCH_SCORE = 1.0
 
-SKILLS_LIST_SCORE = 0.70
+SKILLS_LIST_SCORE = 0.15
 
-GENERAL_MENTION_SCORE = 0.80
+GENERAL_MENTION_SCORE = 0.20
 
 PRACTICAL_EVIDENCE_SCORE = 1.0
 
@@ -440,18 +440,55 @@ def _load_relationships_cached(
 
 def load_skill_relationships():
 
-    if not os.path.isfile(
-        RELATIONSHIPS_PATH
-    ):
-        return {}
+    relationships = {}
 
-    modified_time = os.path.getmtime(
-        RELATIONSHIPS_PATH
-    )
+    if os.path.isfile(RELATIONSHIPS_PATH):
+        modified_time = os.path.getmtime(
+            RELATIONSHIPS_PATH
+        )
 
-    return _load_relationships_cached(
-        modified_time
-    )
+        relationships = {
+            key: dict(values)
+            for key, values in
+            _load_relationships_cached(
+                modified_time
+            ).items()
+        }
+
+    transferable = {
+        "fastapi": {
+            "flask": 0.45,
+            "django": 0.40,
+        },
+        "flask": {
+            "fastapi": 0.45,
+            "django": 0.40,
+        },
+        "postgres": {
+            "mysql": 0.50,
+            "sqlite": 0.35,
+            "sql": 0.30,
+        },
+        "mysql": {
+            "postgres": 0.50,
+            "sqlite": 0.35,
+            "sql": 0.30,
+        },
+        "pytest": {
+            "unittest": 0.50,
+        },
+        "unittest": {
+            "pytest": 0.50,
+        },
+    }
+
+    for required, alternatives in transferable.items():
+        target = relationships.setdefault(required, {})
+
+        for related, weight in alternatives.items():
+            target.setdefault(related, weight)
+
+    return relationships
 
 
 # ============================================================
@@ -825,9 +862,10 @@ def _context_score(
 
     if section in PRACTICAL_SECTION_NAMES:
 
+        # A section heading alone does not prove practical use.
         return (
-            0.90,
-            "experience_or_project",
+            0.35,
+            "general_mention",
         )
 
     return (

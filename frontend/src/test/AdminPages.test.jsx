@@ -115,7 +115,7 @@ describe('Admin route protection', () => {
       </AuthProvider>,
     )
 
-    expect(screen.getByText('Access Restricted')).toBeInTheDocument()
+    expect(screen.getByText(/^access restricted$/i)).toBeInTheDocument()
     expect(screen.queryByText('Company Jobs')).not.toBeInTheDocument()
   })
 })

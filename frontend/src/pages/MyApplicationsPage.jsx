@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { applicationsApi } from '../api/client'
-import { Button, Card, EmptyState, Spinner, StatusBadge, Table } from '../components'
+import { Badge, Button, Card, EmptyState, Spinner, StatusBadge, Table } from '../components'
 
 function formatTimestamp(value) {
   if (!value) return '—'
@@ -18,7 +18,6 @@ export default function MyApplicationsPage() {
 
   useEffect(() => {
     let active = true
-    setLoading(true)
 
     applicationsApi
       .myApplications()

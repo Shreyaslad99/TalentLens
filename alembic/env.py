@@ -21,8 +21,6 @@ target_metadata = Base.metadata
 
 
 def include_object(object, name, type_, reflected, compare_to):
-    if type_ == "index":
-        return False
     return True
 
 
@@ -34,6 +32,8 @@ def run_migrations_offline():
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         include_object=include_object,
+            compare_type=True,
+            compare_server_default=True,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -50,6 +50,8 @@ def run_migrations_online():
             connection=connection,
             target_metadata=target_metadata,
             include_object=include_object,
+            compare_type=True,
+            compare_server_default=True,
         )
         with context.begin_transaction():
             context.run_migrations()

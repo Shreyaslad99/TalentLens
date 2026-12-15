@@ -2,6 +2,7 @@ import json
 import os
 import time
 import logging
+from threading import Lock
 
 from datetime import timedelta
 from typing import Any, Dict, List, Optional
@@ -52,6 +53,9 @@ from backend.app.services.skills import (
 logger = logging.getLogger(__name__)
 
 ANALYSIS_VERSION = "3.0"
+
+RECOVERY_BATCH_SIZE = 10
+_recovery_lock = Lock()
 
 UPLOAD_DIR = os.path.abspath(
     os.path.join(
@@ -117,35 +121,61 @@ def _safe_json_dumps(value):
 
 def _safe_delete_resume_file(
     path: Optional[str],
-) -> None:
+) -> bool:
+    """Safely remove an uploaded resume.
 
+    Return True if removed or already absent.
+    Return False if deletion is rejected or fails.
+    """
     if not path:
-        return
-
-    real_dir = os.path.realpath(
-        UPLOAD_DIR
-    )
-
-    real_target = os.path.realpath(
-        path
-    )
+        return True
 
     try:
+        real_dir = os.path.realpath(UPLOAD_DIR)
+        real_target = os.path.realpath(path)
 
+        # Reject paths outside the configured upload directory.
         if (
-            os.path.commonpath(
-                [real_dir, real_target]
-            ) == real_dir
-            and os.path.isfile(real_target)
+            os.path.commonpath([real_dir, real_target]) != real_dir
+            or real_target == real_dir
         ):
+            logger.warning(
+                "Resume deletion rejected: invalid upload path."
+            )
+            return False
 
-            os.remove(real_target)
+        # Never follow a symbolic link during deletion.
+        if os.path.islink(path):
+            logger.warning(
+                "Resume deletion rejected: symbolic link."
+            )
+            return False
 
-    except (OSError, ValueError):
+        # Retry transient filesystem failures.
+        for attempt in range(3):
+            try:
+                os.remove(real_target)
+                return True
 
+            except FileNotFoundError:
+                return True
+
+            except OSError as exc:
+                if attempt == 2:
+                    logger.warning(
+                        "Resume cleanup failed after 3 attempts: %s",
+                        type(exc).__name__,
+                    )
+                    return False
+
+        return False
+
+    except (OSError, ValueError, TypeError) as exc:
         logger.warning(
-            "Unable to delete expired resume file."
+            "Resume cleanup rejected: %s",
+            type(exc).__name__,
         )
+        return False
 
 
 # ============================================================
@@ -283,7 +313,8 @@ def _is_stuck(
 
     ref_time = (
         analysis.started_at
-        or analysis.queued_at
+        if analysis.analysis_state == "running"
+        else analysis.queued_at
     )
 
     if ref_time is None:
@@ -362,6 +393,56 @@ def reset_stuck_analyses(
 # ANALYSIS QUEUE
 # ============================================================
 
+MAX_RECOVERY_RETRIES = 3
+
+
+def queue_resume_submission(
+    db: Session,
+    application_id: int,
+    hidden_findings: Optional[List[str]] = None,
+) -> AnalysisResult:
+    """Queue a new resume within the caller's transaction."""
+
+    db.flush()
+
+    record = (
+        db.query(AnalysisResult)
+        .filter(
+            AnalysisResult.application_id == application_id
+        )
+        .first()
+    )
+
+    if record is None:
+        record = AnalysisResult(
+            application_id=application_id
+        )
+        db.add(record)
+
+    record.analysis_state = "pending"
+    record.error = None
+    record.queued_at = utcnow()
+    record.started_at = None
+    record.completed_at = None
+
+    record.overall_score = None
+    record.semantic_score = None
+    record.skill_coverage = None
+    record.must_have_coverage = None
+
+    record.flags = None
+    record.model_names = None
+
+    record.details = _safe_json_dumps({
+        "hidden_text_findings": list(hidden_findings or []),
+        "recovery_attempts": 0,
+    })
+
+    db.flush()
+
+    return record
+
+
 def queue_application_analysis(
     db: Session,
     application_id: int,
@@ -378,6 +459,10 @@ def queue_application_analysis(
     )
 
     if existing:
+
+        # Completed analyses require an explicit force request.
+        if existing.analysis_state == "done" and not force:
+            return existing, False
 
         # Avoid starting duplicate active analyses.
 
@@ -405,6 +490,19 @@ def queue_application_analysis(
                     AnalysisResult.queued_at: utcnow(),
                     AnalysisResult.started_at: None,
                     AnalysisResult.completed_at: None,
+                    AnalysisResult.overall_score: None,
+                    AnalysisResult.semantic_score: None,
+                    AnalysisResult.skill_coverage: None,
+                    AnalysisResult.must_have_coverage: None,
+                    AnalysisResult.flags: None,
+                    AnalysisResult.model_names: None,
+                    AnalysisResult.details: _safe_json_dumps({
+                        "hidden_text_findings": (
+                            _safe_json_loads(existing.details, {})
+                            or {}
+                        ).get("hidden_text_findings", []) or [],
+                        "recovery_attempts": 0,
+                    }),
                 },
                 synchronize_session=False,
             )
@@ -774,6 +872,8 @@ def run_application_analysis(
 
     timings = {}
     claim_started_at = None
+    claim_record_id = None
+    claim_queued_at = None
 
     try:
 
@@ -841,6 +941,8 @@ def run_application_analysis(
             .filter(
                 AnalysisResult.application_id == application_id,
                 AnalysisResult.analysis_state == "pending",
+                AnalysisResult.id == record.id,
+                AnalysisResult.queued_at == record.queued_at,
             )
             .update(
                 {
@@ -860,6 +962,25 @@ def run_application_analysis(
         session.commit()
         claim_started_at = claim_time
         session.refresh(record)
+        session.refresh(app_row)
+
+        expected_claim = claim_started_at
+
+        if record.started_at is not None:
+            if record.started_at.tzinfo is None:
+                expected_claim = expected_claim.replace(
+                    tzinfo=None
+                )
+
+        if (
+            record.analysis_state != "running"
+            or record.started_at != expected_claim
+        ):
+            session.rollback()
+            return
+
+        claim_record_id = record.id
+        claim_queued_at = record.queued_at
 
         # ----------------------------------------------------
         # STEP 2: LOAD JOB AND CANDIDATE
@@ -911,9 +1032,8 @@ def run_application_analysis(
                 account_name=account_name,
             )
 
-            app_row.masked_text = masked_text
-
-            session.add(app_row)
+            # Keep fallback masking local to this worker.
+            # A newer resume may have replaced the application.
 
         if not masked_text.strip():
 
@@ -1326,6 +1446,8 @@ def run_application_analysis(
                 AnalysisResult.application_id == application_id,
                 AnalysisResult.analysis_state == "running",
                 AnalysisResult.started_at == claim_started_at,
+                AnalysisResult.id == claim_record_id,
+                AnalysisResult.queued_at == claim_queued_at,
             )
             .update(
                 {
@@ -1409,7 +1531,10 @@ def run_application_analysis(
 
         try:
 
-            if claim_started_at is None:
+            if (
+                claim_started_at is None
+                or claim_record_id is None
+            ):
                 return
 
             updated_count = (
@@ -1418,6 +1543,8 @@ def run_application_analysis(
                     AnalysisResult.application_id == application_id,
                     AnalysisResult.analysis_state == "running",
                     AnalysisResult.started_at == claim_started_at,
+                    AnalysisResult.id == claim_record_id,
+                    AnalysisResult.queued_at == claim_queued_at,
                 )
                 .update(
                     {
@@ -1506,3 +1633,145 @@ def run_batch_analysis(
 
         elapsed,
     )
+
+# ============================================================
+# PERSISTENT ANALYSIS QUEUE RECOVERY
+# ============================================================
+
+def recover_interrupted_analyses(db: Session) -> int:
+    """Recover expired workers with a persistent retry limit."""
+
+    running = (
+        db.query(AnalysisResult)
+        .filter(AnalysisResult.analysis_state == "running")
+        .all()
+    )
+
+    recovered = 0
+    exhausted = 0
+
+    try:
+        for record in running:
+            if not _is_stuck(record):
+                continue
+
+            details = _safe_json_loads(record.details, {})
+
+            if not isinstance(details, dict):
+                details = {}
+
+            try:
+                attempts = max(
+                    0, int(details.get("recovery_attempts", 0))
+                )
+            except (TypeError, ValueError):
+                attempts = 0
+
+            hidden = details.get("hidden_text_findings", []) or []
+
+            if attempts >= MAX_RECOVERY_RETRIES:
+
+                values = {
+                    AnalysisResult.analysis_state: "failed",
+                    AnalysisResult.error: (
+                        "Automatic recovery retry limit exceeded"
+                    ),
+                    AnalysisResult.completed_at: utcnow(),
+                }
+
+            else:
+
+                values = {
+                    AnalysisResult.analysis_state: "pending",
+                    AnalysisResult.queued_at: utcnow(),
+                    AnalysisResult.started_at: None,
+                    AnalysisResult.completed_at: None,
+                    AnalysisResult.error: None,
+                    AnalysisResult.overall_score: None,
+                    AnalysisResult.semantic_score: None,
+                    AnalysisResult.skill_coverage: None,
+                    AnalysisResult.must_have_coverage: None,
+                    AnalysisResult.flags: None,
+                    AnalysisResult.model_names: None,
+                    AnalysisResult.details: _safe_json_dumps({
+                        "hidden_text_findings": hidden,
+                        "recovery_attempts": attempts + 1,
+                    }),
+                }
+
+            updated = (
+                db.query(AnalysisResult)
+                .filter(
+                    AnalysisResult.id == record.id,
+                    AnalysisResult.analysis_state == "running",
+                    AnalysisResult.started_at == record.started_at,
+                    AnalysisResult.queued_at == record.queued_at,
+                    AnalysisResult.completed_at == record.completed_at,
+                )
+                .update(
+                    values,
+                    synchronize_session=False,
+                )
+            )
+
+            if attempts >= MAX_RECOVERY_RETRIES:
+                exhausted += updated
+            else:
+                recovered += updated
+
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
+
+    if recovered or exhausted:
+        logger.info(
+            "Recovery completed | requeued=%s | exhausted=%s",
+            recovered,
+            exhausted,
+        )
+
+    return recovered
+
+
+def process_persistent_analysis_queue() -> int:
+    """Recover interrupted work and process a bounded pending batch."""
+
+    if not _recovery_lock.acquire(blocking=False):
+        return 0
+
+    try:
+        db = SessionLocal()
+
+        try:
+            recover_interrupted_analyses(db)
+
+            pending = (
+                db.query(AnalysisResult.application_id)
+                .filter(AnalysisResult.analysis_state == "pending")
+                .order_by(
+                    AnalysisResult.queued_at.asc(),
+                    AnalysisResult.id.asc(),
+                )
+                .limit(RECOVERY_BATCH_SIZE)
+                .all()
+            )
+
+            application_ids = [
+                row[0] for row in pending
+            ]
+
+        finally:
+            db.close()
+
+        if not application_ids:
+            return 0
+
+        # Each item uses its own session and atomic claim.
+        run_batch_analysis(application_ids)
+
+        return len(application_ids)
+
+    finally:
+        _recovery_lock.release()

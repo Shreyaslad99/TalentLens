@@ -32,7 +32,9 @@ export default function AdminJobFormPage() {
   useEffect(() => {
     if (!isEdit) return undefined
     let active = true
-    setLoading(true)
+    queueMicrotask(() => {
+      if (!active) return
+      setLoading(true)
     jobsApi
       .getAdmin(id)
       .then((job) => {
@@ -57,6 +59,8 @@ export default function AdminJobFormPage() {
       .finally(() => {
         if (active) setLoading(false)
       })
+    })
+
     return () => {
       active = false
     }

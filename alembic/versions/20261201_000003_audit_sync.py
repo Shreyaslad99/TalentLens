@@ -17,6 +17,17 @@ NC = {"fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s"}
 
 
 def upgrade():
+    # Backfill missing consent conservatively.
+    op.execute(sa.text(
+        "UPDATE users SET consent = FALSE "
+        "WHERE consent IS NULL"
+    ))
+
+    op.execute(sa.text(
+        "UPDATE applications SET status = 'Received' "
+        "WHERE status IS NULL"
+    ))
+
     with op.batch_alter_table("users") as batch_op:
         batch_op.alter_column("consent", existing_type=sa.Boolean(), nullable=False, server_default=sa.false())
 
@@ -42,6 +53,19 @@ def upgrade():
         batch_op.create_foreign_key(
             "fk_applications_candidate_id_users", "users", ["candidate_id"], ["id"], ondelete="CASCADE"
         )
+
+
+    # Normalize historical Boolean quality values.
+    op.execute(sa.text("""
+        UPDATE applications
+        SET text_quality = CASE
+            WHEN LOWER(TRIM(text_quality))
+                 IN ('1', 'true', 't') THEN 'high'
+            WHEN LOWER(TRIM(text_quality))
+                 IN ('0', 'false', 'f') THEN 'low'
+            ELSE text_quality
+        END
+    """))
 
     with op.batch_alter_table("application_versions", naming_convention=NC) as batch_op:
         batch_op.drop_constraint("fk_application_versions_application_id_applications", type_="foreignkey")
@@ -94,5 +118,105 @@ def upgrade():
 
 def downgrade():
     op.drop_table("job_requirement_caches")
+
+    with op.batch_alter_table(
+        "analysis_results", naming_convention=NC
+    ) as batch_op:
+        name = "fk_analysis_results_application_id_applications"
+        batch_op.drop_constraint(name, type_="foreignkey")
+        batch_op.create_foreign_key(
+            name, "applications", ["application_id"], ["id"]
+        )
+
+    with op.batch_alter_table(
+        "status_histories", naming_convention=NC
+    ) as batch_op:
+        batch_op.drop_constraint(
+            "fk_status_histories_changed_by_user_id_users",
+            type_="foreignkey",
+        )
+
+        name = "fk_status_histories_application_id_applications"
+        batch_op.drop_constraint(name, type_="foreignkey")
+        batch_op.create_foreign_key(
+            name, "applications", ["application_id"], ["id"]
+        )
+
+    with op.batch_alter_table(
+        "application_versions", naming_convention=NC
+    ) as batch_op:
+        name = "fk_application_versions_application_id_applications"
+        batch_op.drop_constraint(name, type_="foreignkey")
+        batch_op.create_foreign_key(
+            name, "applications", ["application_id"], ["id"]
+        )
+
+    # Downgrading quality labels to Boolean is lossy.
+    op.execute(sa.text("""
+        UPDATE applications
+        SET text_quality = CASE
+            WHEN LOWER(TRIM(text_quality))
+                 IN ('high', '1', 'true', 't') THEN '1'
+            ELSE '0'
+        END
+    """))
+
+    with op.batch_alter_table(
+        "applications", naming_convention=NC
+    ) as batch_op:
+        batch_op.alter_column(
+            "status",
+            existing_type=sa.String(),
+            nullable=True,
+            server_default="new",
+        )
+
+        batch_op.alter_column(
+            "text_quality",
+            existing_type=sa.String(),
+            type_=sa.Boolean(),
+            nullable=False,
+            server_default=sa.false(),
+        )
+
+        batch_op.drop_constraint(
+            "fk_applications_job_id_jobs",
+            type_="foreignkey",
+        )
+
+        batch_op.drop_constraint(
+            "fk_applications_candidate_id_users",
+            type_="foreignkey",
+        )
+
+        batch_op.create_foreign_key(
+            "fk_applications_job_id_jobs",
+            "jobs", ["job_id"], ["id"]
+        )
+
+        batch_op.create_foreign_key(
+            "fk_applications_candidate_id_users",
+            "users", ["candidate_id"], ["id"]
+        )
+
+    with op.batch_alter_table(
+        "job_skills", naming_convention=NC
+    ) as batch_op:
+        name = "fk_job_skills_job_id_jobs"
+        batch_op.drop_constraint(name, type_="foreignkey")
+        batch_op.create_foreign_key(
+            name, "jobs", ["job_id"], ["id"]
+        )
+
     with op.batch_alter_table("jobs") as batch_op:
-        batch_op.add_column(sa.Column("skills", sa.Text(), nullable=True))
+        batch_op.add_column(
+            sa.Column("skills", sa.Text(), nullable=True)
+        )
+
+    with op.batch_alter_table("users") as batch_op:
+        batch_op.alter_column(
+            "consent",
+            existing_type=sa.Boolean(),
+            nullable=True,
+            server_default=None,
+        )

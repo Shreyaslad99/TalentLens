@@ -12,7 +12,6 @@ export default function AdminJobsPage() {
 
   useEffect(() => {
     let active = true
-    setLoading(true)
 
     jobsApi
       .listAdmin()

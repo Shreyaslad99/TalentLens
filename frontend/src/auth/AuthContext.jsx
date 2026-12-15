@@ -21,9 +21,12 @@ export function AuthProvider({ children, initialUser = undefined }) {
   const [loading, setLoading] = useState(initialUser === undefined)
   const [backendReady, setBackendReady] = useState(true)
   const retryTimer = useRef(null)
-  const bootStart = useRef(Date.now())
+  const bootStart = useRef(null)
 
-  const refreshAuth = useCallback(async () => {
+  const refreshAuth = useCallback(async function refreshSession() {
+    if (bootStart.current === null) {
+      bootStart.current = Date.now()
+    }
     setLoading(true)
 
     try {
@@ -37,7 +40,7 @@ export function AuthProvider({ children, initialUser = undefined }) {
         Date.now() - bootStart.current < BACKEND_BOOT_TIMEOUT
       ) {
         setBackendReady(false)
-        retryTimer.current = setTimeout(() => refreshAuth(), RETRY_INTERVAL)
+        retryTimer.current = setTimeout(refreshSession, RETRY_INTERVAL)
       } else {
         setBackendReady(true)
         setUser(null)
@@ -47,12 +50,16 @@ export function AuthProvider({ children, initialUser = undefined }) {
   }, [])
 
   useEffect(() => {
+    let active = true
     if (initialUser === undefined) {
       bootStart.current = Date.now()
-      refreshAuth()
+      queueMicrotask(() => {
+        if (active) refreshAuth()
+      })
     }
 
     return () => {
+      active = false
       if (retryTimer.current) clearTimeout(retryTimer.current)
     }
   }, [initialUser, refreshAuth])

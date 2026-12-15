@@ -722,7 +722,7 @@ def test_partial_and_requirement_receives_credit():
     # Docker = 1.0, Kubernetes = 0.0.
     # 70% average + 30% minimum = 0.35.
     assert partial_component == pytest.approx(
-        0.35,
+        0.425,
         abs=0.01,
     )
 

@@ -29,13 +29,13 @@ describe('RequireRole', () => {
   it('redirects a candidate away from an admin-only route', () => {
     renderGuarded({ id: 2, email: 'cand@example.com', role: 'candidate' }, ['admin'])
     expect(screen.queryByText('Protected Content')).not.toBeInTheDocument()
-    expect(screen.getByText('Access Restricted')).toBeInTheDocument()
+    expect(screen.getByText(/^access restricted$/i)).toBeInTheDocument()
   })
 
   it('redirects a guest away from a candidate route', () => {
     renderGuarded(null, ['candidate'])
     expect(screen.queryByText('Protected Content')).not.toBeInTheDocument()
-    expect(screen.getByText('Access Restricted')).toBeInTheDocument()
+    expect(screen.getByText(/^access restricted$/i)).toBeInTheDocument()
   })
 
   it('renders protected content when role matches', () => {

@@ -1,4 +1,5 @@
 import secrets
+from threading import Lock
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
 from typing import Deque, Dict, Optional
@@ -12,33 +13,95 @@ from backend.app.core.config import settings
 from backend.app.db import get_db
 from backend.app.models import User
 
-pwd_context = CryptContext(schemes=["sha256_crypt"], deprecated="auto")
+pwd_context = CryptContext(
+    schemes=["argon2", "sha256_crypt"],
+    deprecated=["sha256_crypt"],
+    argon2__type="ID",
+    argon2__memory_cost=19456,
+    argon2__time_cost=2,
+    argon2__parallelism=1,
+)
 
-# Sliding window login attempts tracker: key -> deque of UTC timestamps
+# Thread-safe sliding-window login protection.
 _login_attempts: Dict[str, Deque[datetime]] = defaultdict(deque)
+_login_lock = Lock()
+
+MAX_LOGIN_BUCKETS = 10000
 
 
 def reset_rate_limits() -> None:
-    """Clear in-memory rate limit buckets (used in tests)."""
-    _login_attempts.clear()
+    """Clear rate-limit buckets, primarily for tests."""
+    with _login_lock:
+        _login_attempts.clear()
 
 
-def check_login_rate_limit(key: str) -> None:
-    """Enforce LOGIN_RATE_LIMIT_PER_MIN per identifier/IP."""
+def check_login_rate_limit(
+    key: str,
+    client_ip: Optional[str] = None,
+) -> None:
+    """Enforce account/IP and independent IP limits."""
+
     limit = settings.LOGIN_RATE_LIMIT_PER_MIN
+
     if limit <= 0:
         return
+
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(minutes=1)
-    bucket = _login_attempts[key]
-    while bucket and bucket[0] < cutoff:
-        bucket.popleft()
-    if len(bucket) >= limit:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many login attempts. Please wait a minute and try again.",
+
+    limits = {
+        f"account:{key}": limit,
+    }
+
+    if client_ip is not None:
+        limits[f"ip:{client_ip}"] = max(20, limit * 3)
+
+    with _login_lock:
+
+        # Remove expired timestamps and empty buckets.
+        for bucket_key, bucket in list(_login_attempts.items()):
+
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+
+            if not bucket:
+                del _login_attempts[bucket_key]
+
+        # Check all limits before recording the attempt.
+        for bucket_key, bucket_limit in limits.items():
+
+            bucket = _login_attempts.get(bucket_key)
+
+            if bucket and len(bucket) >= bucket_limit:
+
+                remaining = (
+                    bucket[0] + timedelta(minutes=1) - now
+                ).total_seconds()
+
+                retry_after = max(1, int(remaining) + 1)
+
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Too many login attempts. Please try again later.",
+                    headers={"Retry-After": str(retry_after)},
+                )
+
+        # Bound memory usage without evicting active limits.
+        new_keys = sum(
+            bucket_key not in _login_attempts
+            for bucket_key in limits
         )
-    bucket.append(now)
+
+        if len(_login_attempts) + new_keys > MAX_LOGIN_BUCKETS:
+
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Authentication service is busy. Please try again later.",
+                headers={"Retry-After": "60"},
+            )
+
+        for bucket_key in limits:
+            _login_attempts[bucket_key].append(now)
 
 
 def hash_password(password: str) -> str:
@@ -48,7 +111,24 @@ def hash_password(password: str) -> str:
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Verify a plain-text password against its stored hash."""
-    return pwd_context.verify(plain_password, hashed_password)
+    try:
+        return pwd_context.verify(plain_password, hashed_password)
+    except (ValueError, TypeError):
+        return False
+
+
+def verify_and_upgrade_password(
+    plain_password: str,
+    hashed_password: str,
+):
+    """Verify existing credentials and upgrade legacy hashes."""
+    try:
+        return pwd_context.verify_and_update(
+            plain_password,
+            hashed_password,
+        )
+    except (ValueError, TypeError):
+        return False, None
 
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:

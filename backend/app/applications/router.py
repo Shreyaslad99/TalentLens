@@ -18,7 +18,8 @@ from backend.app.models import (
 )
 from backend.app.services.analysis import (
     UPLOAD_DIR,
-    queue_application_analysis,
+    queue_resume_submission,
+    _safe_delete_resume_file,
     run_application_analysis,
 )
 from backend.app.services.audit import log_audit
@@ -64,105 +65,121 @@ async def apply_job(
         ext = f".{parsed.file_type}"
     random_name = f"{uuid.uuid4().hex}{ext}"
     file_path = os.path.join(UPLOAD_DIR, random_name)
-    with open(file_path, "wb") as f:
-        f.write(parsed.content)
+    try:
+        with open(file_path, "wb") as f:
+            f.write(parsed.content)
 
-    existing = (
-        db.query(Application)
-        .filter(Application.job_id == job_id, Application.candidate_id == current_user.id)
-        .first()
-    )
+        existing = (
+            db.query(Application)
+            .filter(Application.job_id == job_id, Application.candidate_id == current_user.id)
+            .first()
+        )
 
-    if existing:
-        old_status = existing.status
-        existing.resume_path = file_path
-        existing.original_filename = file.filename
-        existing.resume_text = parsed.text
-        existing.masked_text = masked_text
-        existing.text_quality = parsed.text_quality
-        existing.consent = consent
-        existing.updated_at = utcnow()
-        existing.status = "Received"
+        if existing:
+            old_status = existing.status
+            existing.resume_path = file_path
+            existing.original_filename = file.filename
+            existing.resume_text = parsed.text
+            existing.masked_text = masked_text
+            existing.text_quality = parsed.text_quality
+            existing.consent = consent
+            existing.updated_at = utcnow()
+            existing.status = "Received"
 
-        db.add(
-            ApplicationVersion(
-                application_id=existing.id,
+            db.add(
+                ApplicationVersion(
+                    application_id=existing.id,
+                    resume_path=file_path,
+                    original_filename=file.filename,
+                    created_at=utcnow(),
+                )
+            )
+            db.add(
+                StatusHistory(
+                    application_id=existing.id,
+                    old_status=old_status,
+                    new_status="Received",
+                    changed_by_user_id=current_user.id,
+                    changed_at=utcnow(),
+                )
+            )
+            log_audit(
+                db,
+                action="application_reapplied",
+                actor=current_user,
+                target_type="application",
+                target_id=existing.id,
+            )
+            db.flush()
+            app_obj = existing
+        else:
+            app_obj = Application(
+                job_id=job_id,
+                candidate_id=current_user.id,
+                status="Received",
                 resume_path=file_path,
                 original_filename=file.filename,
+                resume_text=parsed.text,
+                masked_text=masked_text,
+                text_quality=parsed.text_quality,
+                consent=consent,
                 created_at=utcnow(),
             )
-        )
-        db.add(
-            StatusHistory(
-                application_id=existing.id,
-                old_status=old_status,
-                new_status="Received",
-                changed_by_user_id=current_user.id,
-                changed_at=utcnow(),
+            db.add(app_obj)
+            db.flush()
+
+            db.add(
+                ApplicationVersion(
+                    application_id=app_obj.id,
+                    resume_path=app_obj.resume_path,
+                    original_filename=file.filename,
+                    created_at=utcnow(),
+                )
             )
-        )
-        log_audit(
+            db.add(
+                StatusHistory(
+                    application_id=app_obj.id,
+                    old_status="",
+                    new_status="Received",
+                    changed_by_user_id=current_user.id,
+                    changed_at=utcnow(),
+                )
+            )
+            log_audit(
+                db,
+                action="application_created",
+                actor=current_user,
+                target_type="application",
+                target_id=app_obj.id,
+            )
+            db.flush()
+
+
+        queue_resume_submission(
             db,
-            action="application_reapplied",
-            actor=current_user,
-            target_type="application",
-            target_id=existing.id,
+            app_obj.id,
+            hidden_findings=parsed.hidden_text_findings,
         )
-        db.commit()
-        db.refresh(existing)
-        app_obj = existing
-    else:
-        app_obj = Application(
-            job_id=job_id,
-            candidate_id=current_user.id,
-            status="Received",
-            resume_path=file_path,
-            original_filename=file.filename,
-            resume_text=parsed.text,
-            masked_text=masked_text,
-            text_quality=parsed.text_quality,
-            consent=consent,
-            created_at=utcnow(),
-        )
-        db.add(app_obj)
-        db.commit()
-        db.refresh(app_obj)
 
-        db.add(
-            ApplicationVersion(
-                application_id=app_obj.id,
-                resume_path=app_obj.resume_path,
-                original_filename=file.filename,
-                created_at=utcnow(),
-            )
-        )
-        db.add(
-            StatusHistory(
-                application_id=app_obj.id,
-                old_status="",
-                new_status="Received",
-                changed_by_user_id=current_user.id,
-                changed_at=utcnow(),
-            )
-        )
-        log_audit(
-            db,
-            action="application_created",
-            actor=current_user,
-            target_type="application",
-            target_id=app_obj.id,
-        )
+        application_id = app_obj.id
+        application_status = app_obj.status
+
         db.commit()
 
-    record, queued = queue_application_analysis(db, app_obj.id, force=True)
-    if parsed.hidden_text_findings:
-        record.details = json.dumps({"hidden_text_findings": parsed.hidden_text_findings})
-        db.add(record)
-        db.commit()
-    if queued:
-        background_tasks.add_task(run_application_analysis, app_obj.id, parsed.hidden_text_findings)
+    except Exception:
+        db.rollback()
+        _safe_delete_resume_file(file_path)
+        raise
 
-    return {"application_id": app_obj.id, "status": app_obj.status}
+    background_tasks.add_task(
+        run_application_analysis,
+        application_id,
+    )
+
+    return {
+        "application_id": application_id,
+        "status": application_status,
+    }
 
 
 @router.get("/me", response_model=list)

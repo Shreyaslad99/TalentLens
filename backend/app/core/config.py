@@ -66,7 +66,18 @@ class Settings(BaseSettings):
         if environment == "production":
             if (
                 len(self.SECRET_KEY) < 32
-                or self.SECRET_KEY == "change_me_to_a_secret_key"
+                or self.SECRET_KEY.strip().lower().startswith(
+                    (
+                        "change_me",
+                        "changeme",
+                        "replace_me",
+                        "your_secret",
+                        "your-secret",
+                        "example",
+                        "placeholder",
+                    )
+                )
+                or len(set(self.SECRET_KEY)) < 12
             ):
                 raise ValueError(
                     "Production requires a strong SECRET_KEY"
@@ -75,11 +86,18 @@ class Settings(BaseSettings):
             if (
                 len(self.ADMIN_PASSWORD) < 12
                 or self.ADMIN_PASSWORD.lower() in {
-                    "admin123", "password123", "administrator"
+                    "admin123", "password123", "administrator",
+                    "password1234", "admin12345678",
+                    "changeme1234", "123456789012"
                 }
             ):
                 raise ValueError(
                     "Production requires a strong ADMIN_PASSWORD"
+                )
+
+            if self.ADMIN_EMAIL.strip().lower() == "admin123":
+                raise ValueError(
+                    "Production requires a non-default ADMIN_EMAIL"
                 )
 
             if not self.COOKIE_SECURE:

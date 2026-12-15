@@ -42,7 +42,9 @@ export default function AdminApplicationDetailPage() {
 
   useEffect(() => {
     let active = true
-    setLoading(true)
+    queueMicrotask(() => {
+      if (!active) return
+      setLoading(true)
     adminApi
       .getApplicationDetail(id)
       .then((data) => {
@@ -57,6 +59,8 @@ export default function AdminApplicationDetailPage() {
       .finally(() => {
         if (active) setLoading(false)
       })
+    })
+
     return () => {
       active = false
     }

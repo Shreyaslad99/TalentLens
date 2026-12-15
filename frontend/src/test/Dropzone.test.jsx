@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import Dropzone, { MAX_RESUME_BYTES } from '../components/Dropzone'
+import Dropzone from '../components/Dropzone'
+import { MAX_RESUME_BYTES } from '../components/resumeValidation'
 
 describe('Dropzone', () => {
   it('rejects unsupported file types', () => {

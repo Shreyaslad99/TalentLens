@@ -68,13 +68,21 @@ def downgrade():
     op.drop_table('job_skills')
     op.drop_table('status_histories')
     op.drop_table('application_versions')
-    op.drop_constraint('uq_application_job_candidate', 'applications', type_='unique')
-    op.drop_column('applications', 'updated_at')
-    op.drop_column('applications', 'created_at')
-    op.drop_column('applications', 'text_quality')
-    op.drop_column('applications', 'consent')
-    op.drop_column('applications', 'masked_text')
-    op.drop_column('applications', 'resume_text')
-    op.drop_column('applications', 'original_filename')
-    op.drop_column('applications', 'resume_path')
+    with op.batch_alter_table("applications") as batch_op:
+        batch_op.drop_constraint(
+            "uq_application_job_candidate",
+            type_="unique",
+        )
+
+        for column in (
+            "updated_at",
+            "created_at",
+            "text_quality",
+            "consent",
+            "masked_text",
+            "resume_text",
+            "original_filename",
+            "resume_path",
+        ):
+            batch_op.drop_column(column)
     # ### end Alembic commands ###

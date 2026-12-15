@@ -70,7 +70,15 @@ export default function AdminApplicantsPage() {
   }, [jobId, sortBy, sortDir, statusFilter, analysisState, minScore, missingMustHaveOnly, page])
 
   useEffect(() => {
-    fetchRanked()
+    let active = true
+
+    queueMicrotask(() => {
+      if (active) fetchRanked()
+    })
+
+    return () => {
+      active = false
+    }
   }, [fetchRanked])
 
   const toggleSelect = (appId) => {

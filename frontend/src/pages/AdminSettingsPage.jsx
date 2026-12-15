@@ -19,7 +19,6 @@ export default function AdminSettingsPage() {
 
   useEffect(() => {
     let active = true
-    setLoading(true)
     adminApi
       .getSettings()
       .then((cfg) => {
