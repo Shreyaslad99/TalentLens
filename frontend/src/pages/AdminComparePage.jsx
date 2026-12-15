@@ -20,6 +20,9 @@ export default function AdminComparePage() {
   const [error, setError] = useState('')
 
   useEffect(() => {
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
     const ids = idsParam
       .split(',')
       .map((s) => Number(s.trim()))
@@ -31,7 +34,6 @@ export default function AdminComparePage() {
       return undefined
     }
 
-    let active = true
     setLoading(true)
 
     const loadComparison = async () => {
@@ -57,6 +59,7 @@ export default function AdminComparePage() {
     }
 
     loadComparison()
+    })
     return () => {
       active = false
     }

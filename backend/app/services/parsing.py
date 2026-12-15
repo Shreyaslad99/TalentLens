@@ -98,45 +98,115 @@ def _extract_pdf(content: bytes) -> tuple[str, List[str]]:
 def _extract_docx(content: bytes) -> tuple[str, List[str]]:
     from docx import Document
     from docx.oxml.ns import qn
+    from docx.text.paragraph import Paragraph
 
     findings: List[str] = []
+
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as zf:
             if "word/document.xml" not in zf.namelist():
-                raise HTTPException(status_code=400, detail="Invalid DOCX archive (missing document.xml)")
+                raise HTTPException(
+                    status_code=400,
+                    detail="Invalid DOCX archive (missing document.xml)"
+                )
+
         doc = Document(io.BytesIO(content))
+
+        paragraphs: List[str] = []
+        white_runs = 0
+        vanished_runs = 0
+        tiny_runs = 0
+        processed_parts = set()
+
+        def process_container(container, parent):
+            nonlocal white_runs, vanished_runs, tiny_runs
+
+            for element in container.iter(qn("w:p")):
+                paragraph = Paragraph(element, parent)
+
+                text = paragraph.text.strip()
+
+                if text:
+                    paragraphs.append(text)
+
+                for run in paragraph.runs:
+                    if not (run.text or "").strip():
+                        continue
+
+                    color = run.font.color
+
+                    if (
+                        color is not None
+                        and color.rgb is not None
+                        and str(color.rgb).upper() == "FFFFFF"
+                    ):
+                        white_runs += 1
+
+                    if (
+                        run.font.size is not None
+                        and run.font.size.pt < 2.0
+                    ):
+                        tiny_runs += 1
+
+                    if run.font.hidden is True:
+                        vanished_runs += 1
+
+        # Extract headers without duplication.
+        for rel in doc.part.rels.values():
+            if rel.is_external:
+                continue
+
+            if not rel.reltype.endswith("/header"):
+                continue
+
+            part = rel.target_part
+
+            if part.partname not in processed_parts:
+                process_container(part.element, part)
+                processed_parts.add(part.partname)
+
+        # Extract paragraphs, tables and nested tables.
+        process_container(doc.element.body, doc)
+
+        # Extract footers without duplication.
+        for rel in doc.part.rels.values():
+            if rel.is_external:
+                continue
+
+            if not rel.reltype.endswith("/footer"):
+                continue
+
+            part = rel.target_part
+
+            if part.partname not in processed_parts:
+                process_container(part.element, part)
+                processed_parts.add(part.partname)
+
+        if white_runs > 0:
+            findings.append(
+                f"DOCX contains {white_runs} white-colored text run(s)"
+            )
+
+        if vanished_runs > 0:
+            findings.append(
+                f"DOCX contains {vanished_runs} hidden (vanish) text run(s)"
+            )
+
+        if tiny_runs > 0:
+            findings.append(
+                f"DOCX contains {tiny_runs} microscopic (<2pt) text run(s)"
+            )
+
+        return "\n".join(paragraphs), findings
+
     except HTTPException:
         raise
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Corrupt or unreadable DOCX file: {exc}")
 
-    paragraphs: List[str] = []
-    white_runs = 0
-    vanished_runs = 0
-    tiny_runs = 0
-
-    for p in doc.paragraphs:
-        paragraphs.append(p.text)
-        for run in p.runs:
-            txt = (run.text or "").strip()
-            if not txt:
-                continue
-            if run.font.color and run.font.color.rgb and str(run.font.color.rgb).upper() == "FFFFFF":
-                white_runs += 1
-            if run.font.size and run.font.size.pt < 2.0:
-                tiny_runs += 1
-            rPr = run._r.find(qn("w:rPr"))
-            if rPr is not None and rPr.find(qn("w:vanish")) is not None:
-                vanished_runs += 1
-
-    if white_runs > 0:
-        findings.append(f"DOCX contains {white_runs} white-colored text run(s)")
-    if vanished_runs > 0:
-        findings.append(f"DOCX contains {vanished_runs} hidden (vanish) text run(s)")
-    if tiny_runs > 0:
-        findings.append(f"DOCX contains {tiny_runs} microscopic (<2pt) text run(s)")
-
-    return "\n".join(paragraphs), findings
+    except Exception:
+        raise HTTPException(
+            status_code=400,
+            detail="Corrupt or unreadable DOCX file"
+        )
 
 
 def parse_resume_upload(file: UploadFile, consent: bool) -> ParsedResume:

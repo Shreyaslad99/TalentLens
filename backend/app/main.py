@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 import warnings
@@ -21,7 +22,7 @@ from backend.app.db import SessionLocal
 from backend.app.jobs.router import router as jobs_router
 from backend.app.services.analysis import (
     purge_expired_applications_db,
-    reset_stuck_analyses,
+    process_persistent_analysis_queue,
 )
 
 logger = logging.getLogger(__name__)
@@ -49,9 +50,39 @@ def _warm_model_cache() -> None:
     # "fake" backend has nothing to load
 
 
+async def _analysis_recovery_loop(
+    stop_event: asyncio.Event,
+) -> None:
+    """Periodically process analysis work persisted in the database."""
+
+    while not stop_event.is_set():
+
+        try:
+            await asyncio.to_thread(
+                process_persistent_analysis_queue
+            )
+
+        except Exception as exc:
+            logger.error(
+                "Analysis recovery failed | error_type=%s",
+                type(exc).__name__,
+            )
+
+        if stop_event.is_set():
+            break
+
+        try:
+            await asyncio.wait_for(
+                stop_event.wait(),
+                timeout=30,
+            )
+        except asyncio.TimeoutError:
+            pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Startup: warm model cache, reset stuck analyses, purge expired records."""
+    """Warm models, purge expired records and recover persistent analysis jobs."""
     # Warm the ML model before accepting any requests
     try:
         _warm_model_cache()
@@ -60,14 +91,25 @@ async def lifespan(app: FastAPI):
 
     db = SessionLocal()
     try:
-        reset_stuck_analyses(db)
         purge_expired_applications_db(db)
     except Exception:
         # Tables may not exist yet before Alembic migrations run on a brand-new DB
         db.rollback()
     finally:
         db.close()
-    yield
+
+    stop_event = asyncio.Event()
+
+    recovery_task = asyncio.create_task(
+        _analysis_recovery_loop(stop_event)
+    )
+
+    try:
+        yield
+
+    finally:
+        stop_event.set()
+        await recovery_task
 
 
 app = FastAPI(title="TalentLens", version="1.0.0", lifespan=lifespan)

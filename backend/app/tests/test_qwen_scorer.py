@@ -701,7 +701,7 @@ def test_qwen_practical_evidence_scores_above_skills_list():
 
     assert listed_evidence["python"][
         "score_percent"
-    ] == pytest.approx(70.0)
+    ] == pytest.approx(15.0)
 
 
 # ============================================================
@@ -759,7 +759,7 @@ def test_qwen_partial_and_requirement_receives_credit():
     # Balanced AND formula:
     # 70% average + 30% minimum.
     assert partial_component == pytest.approx(
-        0.35,
+        0.425,
         abs=0.01,
     )
 

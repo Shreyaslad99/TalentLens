@@ -60,12 +60,33 @@ CLAUDE.md
 GEMINI.md
 
 # Scoring backups
-*.bak
 *.bak2
 *.bak3
-*.stable
 *_backup.py
 
 # Debug files
-*.zip
-tmp_profile.py
+
+# Generated local validation artifacts
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.db-journal
+*.sqlite-journal
+*.sqlite3-journal
+.coverage
+htmlcov/
+coverage/
+playwright-report/
+test-results/
+*_Source.txt
+*_Report_*.txt
+*_Results_*.txt
+*_Logs_*.txt
+*_Regression_*.txt
+*_Fixed_*.txt
+*_Report.txt
+browser_e2e_report.txt
+full_system_test_report.txt
+Final_Config_Source.txt
+TalentLens_Backups/

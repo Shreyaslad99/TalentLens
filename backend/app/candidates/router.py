@@ -1,4 +1,6 @@
 import json
+from threading import BoundedSemaphore
+from starlette.concurrency import run_in_threadpool
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
@@ -18,6 +20,25 @@ from backend.app.services.settings_service import get_runtime_settings
 from backend.app.services.skills import suggest_skills_from_jd
 
 router = APIRouter()
+
+# Per-process resource protection.
+MAX_CONCURRENT_SELF_CHECKS = 2
+MAX_JD_CHARS = 30000
+MAX_RESUME_CHARS = 100000
+MAX_SKILLS_JSON_CHARS = 20000
+
+_self_check_slots = BoundedSemaphore(
+    MAX_CONCURRENT_SELF_CHECKS
+)
+
+
+def _run_self_check_scoring(**kwargs):
+    # Release the slot only after inference actually finishes.
+    try:
+        return score_candidate(**kwargs)
+    finally:
+        _self_check_slots.release()
+
 
 
 def _build_improvement_tips(scoring: dict, flags: List[dict]) -> List[str]:
@@ -84,6 +105,24 @@ async def self_check_resume(
     db: Session = Depends(get_db),
 ):
     """Candidate self-check (upload or pasted text) against their own JD; never touches company JDs."""
+    if len(jd_text) > MAX_JD_CHARS:
+        raise HTTPException(
+            status_code=413,
+            detail="Job description exceeds 30,000 characters",
+        )
+
+    if resume_text and len(resume_text) > MAX_RESUME_CHARS:
+        raise HTTPException(
+            status_code=413,
+            detail="Resume text exceeds 100,000 characters",
+        )
+
+    if skills_json and len(skills_json) > MAX_SKILLS_JSON_CHARS:
+        raise HTTPException(
+            status_code=413,
+            detail="Skills data exceeds 20,000 characters",
+        )
+
     if not jd_text.strip():
         raise HTTPException(status_code=400, detail="Job description text is required")
     if not consent:
@@ -101,7 +140,16 @@ async def self_check_resume(
     else:
         raw_text = (resume_text or "").strip()
 
-    _, masked_text = mask_personal_data(raw_text, account_name=current_user.email)
+    if len(raw_text) > MAX_RESUME_CHARS:
+        raise HTTPException(
+            status_code=413,
+            detail="Extracted resume exceeds 100,000 characters",
+        )
+
+    _, masked_text = mask_personal_data(
+        raw_text,
+        account_name=current_user.email,
+    )
 
     job_skills: List[dict] = []
     if skills_json:
@@ -121,7 +169,15 @@ async def self_check_resume(
         job_skills = suggest_skills_from_jd(jd_text, db=db)
 
     runtime_cfg = get_runtime_settings(db)
-    result = score_candidate(
+    if not _self_check_slots.acquire(blocking=False):
+        raise HTTPException(
+            status_code=429,
+            detail="Resume analysis is busy. Please try again shortly.",
+            headers={"Retry-After": "5"},
+        )
+
+    result = await run_in_threadpool(
+        _run_self_check_scoring,
         masked_resume=masked_text,
         jd_text=jd_text,
         job_skills=job_skills,
@@ -165,24 +221,47 @@ async def delete_my_data(
 
     apps = db.query(Application).filter(Application.candidate_id == current_user.id).all()
     deleted_apps = len(apps)
+    files_to_delete = set()
+
     for app_obj in apps:
-        _safe_delete_resume_file(app_obj.resume_path)
-        versions = db.query(ApplicationVersion).filter(ApplicationVersion.application_id == app_obj.id).all()
-        for v in versions:
-            _safe_delete_resume_file(v.resume_path)
+        if app_obj.resume_path:
+            files_to_delete.add(app_obj.resume_path)
+
+        versions = db.query(ApplicationVersion).filter(
+            ApplicationVersion.application_id == app_obj.id
+        ).all()
+
+        for version in versions:
+            if version.resume_path:
+                files_to_delete.add(version.resume_path)
 
     user_id = current_user.id
-    db.query(SelfCheckLog).filter(SelfCheckLog.user_id == user_id).delete()
-    db.delete(current_user)
-    log_audit(
-        db,
-        action="candidate_deleted_own_data",
-        actor=None,
-        target_type="user",
-        target_id=user_id,
-        details={"deleted_applications": deleted_apps},
-    )
-    db.commit()
+
+    try:
+        db.query(SelfCheckLog).filter(
+            SelfCheckLog.user_id == user_id
+        ).delete()
+
+        db.delete(current_user)
+
+        log_audit(
+            db,
+            action="candidate_deleted_own_data",
+            actor=None,
+            target_type="user",
+            target_id=user_id,
+            details={"deleted_applications": deleted_apps},
+        )
+
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
+
+    # Remove physical files only after a successful commit.
+    for path in files_to_delete:
+        _safe_delete_resume_file(path)
 
     response.delete_cookie(key="access_token")
     response.delete_cookie(key="csrf_token")

@@ -26,7 +26,6 @@ from backend.app.services.analysis import (
     _safe_delete_resume_file,
     purge_expired_applications_db,
     queue_application_analysis,
-    reset_stuck_analyses,
     run_batch_analysis,
 )
 from backend.app.services.audit import log_audit
@@ -165,7 +164,6 @@ def _query_ranked_rows(
             detail="sort_dir must be 'asc' or 'desc'",
         )
 
-    reset_stuck_analyses(db)
 
     query = (
         db.query(Application, User, AnalysisResult)
@@ -482,7 +480,6 @@ def analyze_job_applications(
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
 
-    reset_stuck_analyses(db)
 
     if req.application_ids is not None:
         if len(req.application_ids) == 0:
@@ -638,13 +635,40 @@ def admin_delete_application(
     if not app_obj:
         raise HTTPException(status_code=404, detail="Application not found")
 
-    _safe_delete_resume_file(app_obj.resume_path)
-    for v in db.query(ApplicationVersion).filter(ApplicationVersion.application_id == application_id).all():
-        _safe_delete_resume_file(v.resume_path)
+    files_to_delete = set()
 
-    db.delete(app_obj)
-    log_audit(db, action="admin_deleted_application", actor=current_user, target_type="application", target_id=application_id)
-    db.commit()
+    if app_obj.resume_path:
+        files_to_delete.add(app_obj.resume_path)
+
+    versions = db.query(ApplicationVersion).filter(
+        ApplicationVersion.application_id == application_id
+    ).all()
+
+    for version in versions:
+        if version.resume_path:
+            files_to_delete.add(version.resume_path)
+
+    try:
+        db.delete(app_obj)
+
+        log_audit(
+            db,
+            action="admin_deleted_application",
+            actor=current_user,
+            target_type="application",
+            target_id=application_id,
+        )
+
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
+
+    # Remove physical files only after a successful commit.
+    for path in files_to_delete:
+        _safe_delete_resume_file(path)
+
     return {"msg": "Application deleted", "application_id": application_id}
 
 

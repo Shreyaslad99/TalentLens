@@ -1,6 +1,9 @@
 import io
 import os
 import sys
+import secrets
+import tempfile
+from pathlib import Path
 
 # Ensure isolated test DB before importing app.
 # SCORER_BACKEND is intentionally NOT overridden here — it is read from .env (or
@@ -12,8 +15,32 @@ ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-TEST_DB_PATH = os.path.join(ROOT_DIR, "test_pytest.db")
-os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH}"
+# Create a unique database for every pytest process.
+_TEST_DB_DIR = tempfile.TemporaryDirectory(
+    prefix="talentlens_pytest_"
+)
+
+TEST_DB_PATH = os.path.join(
+    _TEST_DB_DIR.name,
+    "test_pytest.db"
+)
+
+# Configure isolated settings before importing the application.
+os.environ["DATABASE_URL"] = (
+    f"sqlite:///{Path(TEST_DB_PATH).as_posix()}"
+)
+
+os.environ["APP_ENV"] = "development"
+os.environ["ADMIN_EMAIL"] = "test-admin@example.com"
+
+# Test-only credentials compatible with Phase 4 security.
+os.environ["ADMIN_PASSWORD"] = (
+    secrets.token_urlsafe(32)
+)
+
+os.environ["SECRET_KEY"] = secrets.token_hex(32)
+os.environ["COOKIE_SECURE"] = "false"
+os.environ["CSRF_ENABLED"] = "true"
 
 import pytest
 import pytest_asyncio
@@ -70,17 +97,38 @@ def make_pdf():
 
 @pytest.fixture(scope="session", autouse=True)
 def setup_db():
-    Base.metadata.drop_all(bind=database.engine)
-    Base.metadata.create_all(bind=database.engine)
-    upsert_admin()
-    yield
-    Base.metadata.drop_all(bind=database.engine)
-    database.engine.dispose()
-    if os.path.exists(TEST_DB_PATH):
-        try:
-            os.remove(TEST_DB_PATH)
-        except OSError:
-            pass
+
+    # Never execute destructive operations against
+    # an unexpected database.
+
+    engine = database.engine
+
+    if engine.url.get_backend_name() != "sqlite":
+        raise RuntimeError(
+            "Unsafe test database: expected isolated SQLite"
+        )
+
+    actual_path = Path(
+        engine.url.database or ""
+    ).resolve()
+
+    expected_path = Path(TEST_DB_PATH).resolve()
+
+    if actual_path != expected_path:
+        raise RuntimeError(
+            "Unsafe test database: database path mismatch"
+        )
+
+    try:
+        Base.metadata.create_all(bind=engine)
+
+        upsert_admin()
+
+        yield
+
+    finally:
+        engine.dispose()
+        _TEST_DB_DIR.cleanup()
 
 
 @pytest.fixture(autouse=True)

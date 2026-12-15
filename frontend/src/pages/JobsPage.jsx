@@ -13,7 +13,6 @@ export default function JobsPage() {
 
   useEffect(() => {
     let active = true
-    setLoading(true)
 
     jobsApi
       .listPublic()

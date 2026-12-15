@@ -20,7 +20,9 @@ export default function ApplyPage() {
 
   useEffect(() => {
     let active = true
-    setLoadingJob(true)
+    queueMicrotask(() => {
+      if (!active) return
+      setLoadingJob(true)
 
     jobsApi
       .getPublic(jobId)
@@ -36,6 +38,8 @@ export default function ApplyPage() {
       .finally(() => {
         if (active) setLoadingJob(false)
       })
+
+    })
 
     return () => {
       active = false

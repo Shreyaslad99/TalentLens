@@ -156,19 +156,36 @@ _doc_emb_cache: Dict[str, Any] = {}
 
 
 def split_jd_requirements(jd_text: str) -> List[str]:
-    """Split a job description into clean requirement lines."""
+    """Extract requirements without removing numeric durations."""
+
     if not jd_text or not jd_text.strip():
         return []
-    reqs: List[str] = []
+
+    reqs = []
+
     for raw in jd_text.splitlines():
-        line = re.sub(r"^[\s•*\-\d.)]+", "", raw).strip()
+
+        line = re.sub(
+            r"^\s*(?:[\u2022*\-]\s*|\(?\d+[.)]\s+)*",
+            "",
+            raw,
+        ).strip()
+
         if len(line) < 6:
             continue
+
         if line.rstrip(":").lower() in SECTION_HEADERS:
             continue
+
         reqs.append(line)
-    if not reqs and jd_text.strip():
-        reqs = [s.strip() for s in re.split(r"[.;\n]+", jd_text) if len(s.strip()) >= 6]
+
+    if not reqs:
+        reqs = [
+            s.strip()
+            for s in re.split(r"[;\n]+", jd_text)
+            if len(s.strip()) >= 6
+        ]
+
     return reqs
 
 
@@ -205,7 +222,20 @@ def _tokenize(text: str) -> List[str]:
 
 
 def _balanced_and(values):
-    return 0.7 * sum(values) / len(values) + 0.3 * min(values) if values else 0.0
+    """Reward supported coverage while penalizing missing skills."""
+
+    if not values:
+        return 0.0
+
+    values = [
+        max(0.0, min(1.0, float(v)))
+        for v in values
+    ]
+
+    average = sum(values) / len(values)
+    weakest = min(values)
+
+    return 0.85 * average + 0.15 * weakest
 
 
 def _bm25_index(docs):
@@ -576,7 +606,12 @@ def _get_or_compute_requirement_reps(
     job_id: Optional[int],
 ) -> tuple[List[Any], bool]:
     """Return cached or freshly computed requirement representations for a job."""
-    jd_hash = hashlib.sha256((jd_text or "").encode("utf-8")).hexdigest()
+    jd_hash = hashlib.sha256(
+        json.dumps(
+            requirements,
+            ensure_ascii=False,
+        ).encode("utf-8")
+    ).hexdigest()
 
     if db is not None and job_id is not None:
         cached = (
@@ -898,6 +933,211 @@ def _total_experience_years(text: str) -> float:
     )
 
 
+
+
+EXPERIENCE_DURATION_RE = re.compile(
+    r"(?<![\w.])"
+    r"(\d{1,2}(?:\.\d+)?)"
+    r"(?:\s*(?:-|\u2013|\u2014|to)\s*\d{1,2}(?:\.\d+)?)?"
+    r"\s*\+?\s*(years?|months?)\b",
+    re.IGNORECASE,
+)
+
+
+def _required_experience_years(requirement):
+
+    if not re.search(
+        r"\bexperience\b",
+        requirement or "",
+        re.IGNORECASE,
+    ):
+        return None
+
+    match = EXPERIENCE_DURATION_RE.search(
+        requirement
+    )
+
+    if not match:
+        return None
+
+    value = float(match.group(1))
+
+    if match.group(2).lower().startswith("month"):
+        value /= 12.0
+
+    return value if value > 0 else None
+
+
+def _structured_experience(
+    requirement,
+    resume_text,
+    jd_text,
+    lexicon,
+    relationships,
+):
+    required = _required_experience_years(
+        requirement
+    )
+
+    if required is None:
+        return None
+
+    employment = [
+        row
+        for row in _parse_resume_lines(resume_text or "")
+        if row["section"].lower() in EXPERIENCE_SECTIONS
+    ]
+
+    date_range = re.compile(
+        r"(?:19|20)\d{2}\s*"
+        r"(?:[-\u2013\u2014]|\bto\b)\s*"
+        r"(?:(?:[A-Za-z]+\.?\s+)?"
+        r"(?:19|20)\d{2}|present|current|now)",
+        re.IGNORECASE,
+    )
+
+    blocks = []
+    current = []
+
+    for row in employment:
+
+        if date_range.search(row["text"]):
+
+            if current:
+                blocks.append(current)
+
+            current = [row]
+
+        else:
+            current.append(row)
+
+    if current:
+        blocks.append(current)
+
+    specific = extract_skills_from_text(
+        requirement,
+        lexicon=lexicon,
+    )
+
+    targets = specific or extract_skills_from_text(
+        jd_text,
+        lexicon=lexicon,
+    )
+
+    targets = list(dict.fromkeys(
+        canonicalize_skill(skill, lexicon)
+        for skill in targets
+    ))
+
+    supported_dates = []
+    supporting_lines = []
+    best_relevance = 0.0
+
+    for block in blocks:
+
+        text = "\n".join(
+            row["text"] for row in block
+        )
+
+        date_lines = [
+            row["text"]
+            for row in block
+            if date_range.search(row["text"])
+        ]
+
+        if not date_lines or not targets:
+            continue
+
+        values = []
+        evidence = []
+        cache = {}
+
+        for skill in targets:
+
+            item = evaluate_skill_evidence(
+                skill=skill,
+                resume_text=text,
+                lexicon=lexicon,
+                resume_lines=block,
+                relationships=relationships,
+                evidence_cache=cache,
+            )
+
+            value = 0.0
+
+            if item.get("context_type") in {
+                "practical_evidence",
+                "experience_or_project",
+            }:
+                value = max(
+                    0.0,
+                    min(
+                        1.0,
+                        float(item.get("score", 0.0)),
+                    ),
+                )
+
+            values.append(value)
+
+            if (
+                value >= 0.65
+                and item.get("evidence")
+            ):
+                evidence.append(
+                    str(item["evidence"])
+                )
+
+        if not evidence:
+            continue
+
+        if specific:
+            relevance = _requirement_skill_component(
+                requirement,
+                text,
+                lexicon,
+                resume_lines=block,
+                relationships=relationships,
+                evidence_cache=cache,
+            ) or 0.0
+        else:
+            relevance = sum(values) / len(values)
+
+        if relevance <= 0.0:
+            continue
+
+        supported_dates.extend(date_lines)
+        supporting_lines.extend(date_lines)
+        supporting_lines.extend(evidence)
+
+        best_relevance = max(
+            best_relevance,
+            relevance,
+        )
+
+    # Existing calculator merges overlapping intervals.
+    years = _total_experience_years(
+        "\n".join(supported_dates)
+    )
+
+    duration_ratio = min(
+        years / required,
+        1.0,
+    )
+
+    score = duration_ratio * best_relevance
+
+    return {
+        "score": round(score, 4),
+        "required_years": required,
+        "documented_years": years,
+        "relevance": round(best_relevance, 4),
+        "duration_ratio": round(duration_ratio, 4),
+        "evidence": list(dict.fromkeys(
+            supporting_lines
+        )),
+    }
+
+
 def detect_candidate_profile(resume_text: str) -> str:
     """Estimate candidate seniority using employment evidence only."""
 
@@ -930,7 +1170,7 @@ def detect_jd_profile(jd_text: str) -> str:
 
     Internship / entry-level JDs shift weight toward projects and coursework;
     everything else (including unmarked technical JDs) uses the technical
-    profile: skills 40 / semantic 25 / practical 20 / projects 10 / edu 3 / certs 2.
+    profile: practical 40 / skills 30 / semantic 15 / projects 10 / edu 3 / certs 2.
     """
     text = jd_text or ""
     if JD_INTERN_RE.search(text):
@@ -1023,12 +1263,48 @@ def _compute_factors(
 
     exp_cov, exp_strength = section_score(experience, 5.0)
     proj_cov, proj_strength = section_score(projects, 3.0)
-    required_years = max((int(y) for y in YEARS_RE.findall(jd_text or "")), default=0)
-    years = _total_experience_years("\n".join(x["text"] for x in experience))
-    if required_years:
-        practical = 0.65 * exp_cov + 0.20 * exp_strength + 0.15 * min(years / required_years, 1.0) * exp_cov
-    else:
-        practical = 0.80 * exp_cov + 0.20 * exp_strength
+    required_years = max(
+        (
+            _required_experience_years(req) or 0.0
+            for req in split_jd_requirements(jd_text)
+        ),
+        default=0.0,
+    )
+    practical = 0.80 * exp_cov + 0.20 * exp_strength
+
+    duration_requirements = [
+        req
+        for req in split_jd_requirements(jd_text)
+        if _required_experience_years(req) is not None
+    ]
+
+    if required_years and duration_requirements:
+
+        duration_results = [
+            _structured_experience(
+                req,
+                text,
+                jd_text,
+                lexicon,
+                relationships,
+            )
+            for req in duration_requirements
+        ]
+
+        duration_ratios = [
+            item["duration_ratio"]
+            for item in duration_results
+            if item is not None
+        ]
+
+        duration_ratio = min(
+            duration_ratios,
+            default=0.0,
+        )
+
+        # Preserve some credit for demonstrated skills,
+        # while making duration materially important.
+        practical *= 0.40 + 0.60 * duration_ratio
     project_score = 0.80 * proj_cov + 0.20 * proj_strength
     certs = len(set(m.group(0).lower() for m in CERT_RE.finditer(text)))
     return {
@@ -1156,6 +1432,25 @@ def score_candidate(
     requirements = split_jd_requirements(jd_text)
     resume_lines = split_resume_section_lines(masked_resume)
 
+    resume_lines = [
+        line
+        for line in resume_lines
+        if line["section"].lower()
+        not in {"skills", "technical skills"}
+    ]
+
+    # Deduplicate identical evidence within each section.
+    unique_lines = {}
+
+    for line in resume_lines:
+        key = (
+            line["section"].lower(),
+            " ".join(line["text"].lower().split()),
+        )
+        unique_lines.setdefault(key, line)
+
+    resume_lines = list(unique_lines.values())
+
     job_skills = _augment_job_skills(job_skills, requirements, lexicon) if cfg.get("augment_jd_skills", True) else (job_skills or [])
     skill_result = evaluate_skill_match(
         masked_resume,
@@ -1207,7 +1502,7 @@ def score_candidate(
 
     if backend == "qwen" and bundle is not None and doc_texts and requirements:
         # Cache doc embeddings by resume hash — same CV won't be re-encoded
-        doc_cache_key = hashlib.sha256(masked_resume.encode("utf-8")).hexdigest() + "_" + model_info["embedding_model"] + "_docs_v3"
+        doc_cache_key = hashlib.sha256(masked_resume.encode("utf-8")).hexdigest() + "_" + model_info["embedding_model"] + "_docs_v4_evidence"
         if doc_cache_key in _doc_emb_cache:
             doc_embs = _doc_emb_cache[doc_cache_key]
         else:
@@ -1222,7 +1517,7 @@ def score_candidate(
     elif backend == "sbert" and bundle is not None and doc_texts and requirements:
         # Doc-embedding cache (same pattern as the qwen path): re-scoring the
         # same resume (batch re-analysis, re-application) skips re-encoding.
-        doc_cache_key = hashlib.sha256(masked_resume.encode("utf-8")).hexdigest() + "_" + model_info["embedding_model"] + "_docs_v3"
+        doc_cache_key = hashlib.sha256(masked_resume.encode("utf-8")).hexdigest() + "_" + model_info["embedding_model"] + "_docs_v4_evidence"
         if doc_cache_key in _doc_emb_cache:
             doc_embs = _doc_emb_cache[doc_cache_key]
         else:
@@ -1305,7 +1600,12 @@ def score_candidate(
 
     # Prepare contextual evidence once per candidate.
     evidence_text = masked_resume
-    contextual_resume_lines = _parse_resume_lines(evidence_text)
+    contextual_resume_lines = [
+        row
+        for row in _parse_resume_lines(evidence_text)
+        if row["section"].lower()
+        not in {"skills", "technical skills"}
+    ]
     skill_relationships = load_skill_relationships()
     contextual_evidence_cache = {}
 
@@ -1331,6 +1631,62 @@ def score_candidate(
         if not resume_lines:
             requirement_evidence.append({"requirement": req, "score": 0.0, "label": "gap", "top_evidence": []})
             req_scores.append(0.0)
+            continue
+
+        structured = _structured_experience(
+            req,
+            masked_resume,
+            jd_text,
+            lexicon,
+            skill_relationships,
+        )
+
+        if structured is not None:
+
+            score = structured["score"]
+
+            label = classify_requirement_label(
+                score,
+                strong_th,
+                partial_th,
+            )
+
+            if (
+                structured["duration_ratio"] < 1.0
+                and label == "strong"
+            ):
+                label = "partial"
+
+            if label == "gap" and score >= 0.25:
+                label = "partial"
+
+            req_scores.append(score)
+
+            requirement_evidence.append({
+                "requirement": req,
+                "score": score,
+                "label": label,
+                "components": {
+                    "reranker": 0.0,
+                    "embedding": 0.0,
+                    "skills": structured["relevance"],
+                    "experience_duration":
+                        structured["duration_ratio"],
+                },
+                "experience_details": structured,
+                "top_evidence": [
+                    {
+                        "section": "Experience",
+                        "text": text,
+                        "embedding_similarity": 0.0,
+                        "rerank_probability": 0.0,
+                        "evidence_type":
+                            "structured_experience",
+                    }
+                    for text in structured["evidence"][:5]
+                ],
+            })
+
             continue
 
         ranked_indices = top_indices_per_req[req_idx]
@@ -1382,10 +1738,31 @@ def score_candidate(
             + active_weights["skills"] * skill_component
         ) / active_total, 0.0, 1.0))
 
+        # Preserve meaningful contextual partial evidence
+        # even when a neural model assigns a low score.
+        if active_weights["skills"] > 0:
+
+            if skill_component >= 0.25:
+                blended = max(
+                    blended,
+                    0.65 * skill_component,
+                )
+
+            # Neural similarity cannot establish a missing skill.
+            if skill_component == 0.0:
+                blended = min(blended, 0.20)
+
         # Partial AND coverage cannot be presented as a fully met requirement.
         label = classify_requirement_label(blended, strong_th, partial_th)
-        if label == "strong" and active_weights["skills"] > 0 and skill_component < 0.65:
-            label = "partial"
+        if active_weights["skills"] > 0:
+            if label == "strong" and skill_component < 0.65:
+                label = "partial"
+            elif (
+                label == "gap"
+                and skill_component >= 0.25
+                and blended >= 0.15
+            ):
+                label = "partial"
         # Filter displayed evidence independently of the aggregate score.
         # Evaluate each line separately: a skill elsewhere in the resume
         # must not make an unrelated retrieved line appear relevant.
@@ -1427,7 +1804,7 @@ def score_candidate(
         overall_score = 0.0
 
     return {
-        "scoring_version": "4.1-evidence",
+        "scoring_version": "4.3-evidence",
         "overall_score": overall_score,
         "semantic_score": semantic_score,
         "skill_coverage": skill_cov,

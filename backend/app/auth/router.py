@@ -52,11 +52,52 @@ def login(req: schemas.LoginRequest, request: Request, response: Response, db: S
     """Authenticate an existing user and set HttpOnly JWT + CSRF cookies."""
     lookup = (req.identifier or req.email or "").strip()
     client_ip = request.client.host if request.client else "unknown"
-    utils.check_login_rate_limit(f"{client_ip}:{lookup.lower()}")
+    utils.check_login_rate_limit(
+        f"{client_ip}:{lookup.lower()}",
+        client_ip=client_ip,
+    )
 
     user = db.query(User).filter(User.email == lookup).first()
-    if not user or not utils.verify_password(req.password, user.password_hash):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid credentials",
+        )
+
+    verified, upgraded_hash = utils.verify_and_upgrade_password(
+        req.password,
+        user.password_hash,
+    )
+
+    if not verified:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid credentials",
+        )
+
+    if upgraded_hash:
+        old_hash = user.password_hash
+
+        try:
+            updated = db.query(User).filter(
+                User.id == user.id,
+                User.password_hash == old_hash,
+            ).update(
+                {User.password_hash: upgraded_hash},
+                synchronize_session=False,
+            )
+
+            if updated != 1:
+                raise HTTPException(
+                    status_code=401,
+                    detail="Credentials changed. Please log in again.",
+                )
+
+            db.commit()
+
+        except Exception:
+            db.rollback()
+            raise
 
     token = utils.create_access_token({"sub": str(user.id), "role": user.role})
     utils.set_auth_cookies(response, token)

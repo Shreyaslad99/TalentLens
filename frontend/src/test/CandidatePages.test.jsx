@@ -71,9 +71,9 @@ describe('Candidate privacy guarantees', () => {
     const pdfFile = new File(['%PDF-1.4 resume'], 'resume.pdf', { type: 'application/pdf' })
     fireEvent.change(fileInput, { target: { files: [pdfFile] } })
     fireEvent.click(screen.getByRole('checkbox'))
-    fireEvent.click(screen.getByRole('button', { name: /^apply$/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^submit application$/i }))
 
-    expect(await screen.findByText('Application received')).toBeInTheDocument()
+    expect(await screen.findByText(/^application received!?$/i)).toBeInTheDocument()
     expect(screen.queryByText(/92/)).not.toBeInTheDocument()
     expect(screen.queryByText(/88/)).not.toBeInTheDocument()
     expect(screen.queryByText(/SECRET_FLAG_REASON/)).not.toBeInTheDocument()
@@ -134,7 +134,7 @@ describe('SelfCheckPage', () => {
     fireEvent.change(screen.getByLabelText(/your job description/i), {
       target: { value: 'Build FastAPI services with Python and PostgreSQL.' },
     })
-    fireEvent.change(screen.getByLabelText(/or paste resume text/i), {
+    fireEvent.change(screen.getByLabelText(/paste resume text/i), {
       target: { value: 'Experienced Python and FastAPI developer.' },
     })
     fireEvent.click(screen.getByRole('checkbox'))

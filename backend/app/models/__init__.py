@@ -29,11 +29,11 @@ class RoleEnum(str, Enum):
 class User(Base):
     __tablename__ = "users"
 
-    id = Column(Integer, primary_key=True, index=True)
-    email = Column(String, unique=True, index=True, nullable=False)
+    id = Column(Integer, primary_key=True)
+    email = Column(String, unique=True, nullable=False)
     password_hash = Column(String, nullable=False)
     role = Column(String, nullable=False, default=RoleEnum.candidate.value)
-    consent = Column(Boolean, default=False, nullable=False)
+    consent = Column(Boolean, server_default=sa.false(), default=False, nullable=False)
     created_at = Column(
         DateTime(timezone=True),
         default=utcnow,
@@ -48,7 +48,7 @@ class User(Base):
 class Job(Base):
     __tablename__ = "jobs"
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     title = Column(String, nullable=False)
     location = Column(String, nullable=False)
     public_summary = Column(String, nullable=False)
@@ -74,7 +74,7 @@ class Job(Base):
 class JobSkill(Base):
     __tablename__ = "job_skills"
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     job_id = Column(Integer, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
     skill_name = Column(String, nullable=False)
     must_have = Column(Boolean, server_default=sa.false(), default=False, nullable=False)
@@ -86,7 +86,7 @@ class JobRequirementCache(Base):
     __tablename__ = "job_requirement_caches"
     __table_args__ = (UniqueConstraint("job_id", name="uq_job_requirement_cache_job"),)
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     job_id = Column(Integer, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
     jd_hash = Column(String, nullable=False)
     model_name = Column(String, nullable=False)
@@ -106,10 +106,10 @@ class Application(Base):
     __tablename__ = "applications"
     __table_args__ = (UniqueConstraint("job_id", "candidate_id", name="uq_application_job_candidate"),)
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     job_id = Column(Integer, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
     candidate_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    status = Column(String, default="Received", nullable=False)
+    status = Column(String, server_default="Received", default="Received", nullable=False)
     resume_path = Column(String, nullable=True)
     original_filename = Column(String, nullable=True)
     resume_text = Column(Text, nullable=True)
@@ -134,7 +134,7 @@ class Application(Base):
 class ApplicationVersion(Base):
     __tablename__ = "application_versions"
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     application_id = Column(Integer, ForeignKey("applications.id", ondelete="CASCADE"), nullable=False)
     resume_path = Column(String, nullable=False)
     original_filename = Column(String, nullable=True)
@@ -151,7 +151,7 @@ class ApplicationVersion(Base):
 class StatusHistory(Base):
     __tablename__ = "status_histories"
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     application_id = Column(Integer, ForeignKey("applications.id", ondelete="CASCADE"), nullable=False)
     old_status = Column(String, nullable=False)
     new_status = Column(String, nullable=False)
@@ -170,7 +170,7 @@ class AnalysisResult(Base):
     __tablename__ = "analysis_results"
     __table_args__ = (UniqueConstraint("application_id", name="uq_analysis_application"),)
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     application_id = Column(Integer, ForeignKey("applications.id", ondelete="CASCADE"), nullable=False)
     analysis_state = Column(String, server_default="pending", default="pending", nullable=False)
     error = Column(Text, nullable=True)
@@ -191,7 +191,7 @@ class AnalysisResult(Base):
 class SelfCheckLog(Base):
     __tablename__ = "self_check_logs"
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     created_at = Column(
         DateTime(timezone=True),
@@ -204,7 +204,7 @@ class SelfCheckLog(Base):
 class AuditLog(Base):
     __tablename__ = "audit_logs"
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     actor_user_id = Column(Integer, nullable=True)
     actor_role = Column(String, nullable=True)
     action = Column(String, nullable=False)
